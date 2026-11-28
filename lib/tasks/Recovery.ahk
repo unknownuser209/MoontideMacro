@@ -371,6 +371,8 @@ class RecoveryTask {
             state.progressAt := now
         } else if (now - this._lastObs > RecoveryTask.GapMs) {
             state.progressAt := now          ; paused / long task: restart clock
+        } else if (HasProp(state, "takeover") && state.takeover) {
+            state.progressAt := now          ; an Ado's Takeover song: no task may run (App)
         } else if (busy != "" && busy != "fishing" && busy != "recovery") {
             state.progressAt := now          ; another task is working
         } else if (loops != this._lastLoops || stamp != this._lastStamp) {

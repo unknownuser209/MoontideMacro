@@ -1623,6 +1623,12 @@ class FishingTask {
         if this.HasOwnProp("_vipHinted")
             return
         this._vipHinted := true
+        ; the player's own recorded walk: the VIP switch is not the cause
+        ; (live 2026-11-28: the Ado's Takeover update moved the end point)
+        if (this.state.HasProp("backOwn") && this.state.backOwn) {
+            this.deps.log.Call("fishing: your recorded walk back stopped short of the fishing spot (hopped forward onto it). If this shows after every sell, record the walk again on Help > Routes")
+            return
+        }
         vip := IsObject(this.cfg) && HasMethod(this.cfg, "Get") ? this.cfg.Get("General.vip", 1) : 1
         this.deps.log.Call("fishing: " (vip ? FishingTask.VipHint : "the walk back stopped short of the fishing spot (hopped forward onto it)"))
     }

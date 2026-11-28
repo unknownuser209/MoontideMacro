@@ -139,3 +139,4 @@ Out(line) {
 #Include test_privacy_fixes.ahk
 #Include test_plugins_fixes.ahk
 #Include test_craftcfg_fixes.ahk
+#Include test_takeover.ahk

@@ -125,6 +125,8 @@ class SchedState {
         this.startSell := false   ; App.Start: the first sell run is still to come
         this.inLimbo := false     ; LimboTask: the player is in THE LIMBO
         this.ghost := false       ; App: the last join was not the private server (RecoveryTask rejoins)
+        this.takeover := false    ; App: an Ado's Takeover song plays (Biomes.IsTakeover): no task but recovery
+        this.backOwn := false     ; Sell: the last walk back was the player's own recording (FishingTask's hint)
         this.limboMode := false   ; App: Limbo.enabled (Sched.LimboModeOk only)
         this.limboHeld := false   ; App: Limbo on but the crack on hold (LimboTask.Held): island tasks run, limboMode off
         this.stats := Map()       ; session counters for the stop summary (App resets on Start)

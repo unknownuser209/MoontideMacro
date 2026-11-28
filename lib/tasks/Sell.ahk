@@ -265,7 +265,10 @@ class SellTask {
                 , (tF.bought - Max(tF.closed, tF.sold)) / 1000, (tL - tF.bought) / 1000))
         if !Input.PlayRoute(this._Walk(variant, "back"), ctx, io)
             return
-        this.state.backHops := this._OwnWalk("back") ? 0 : SellTask.BackHops
+        ; a recorded walk back gets the hops too (live 2026-11-28, the Ado's
+        ; Takeover update: the owner's own walk stopped short every time)
+        this.state.backHops := SellTask.BackHops
+        this.state.backOwn := this._OwnWalk("back")
         d.log.Call(Format("sell: trip {:.1f} s (respawn {:.1f}, camera {:.1f}, walk {:.1f}, fisher {:.1f}, back {:.1f})"
             , (A_TickCount - tS) / 1000, (tR - tS) / 1000, (tC - tR) / 1000, (tW - tC) / 1000, (tL - tW) / 1000, (A_TickCount - tL) / 1000))
         this.state.fishLoops := 0

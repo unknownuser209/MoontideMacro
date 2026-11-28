@@ -1211,6 +1211,14 @@ class App {
         this._MaybeChatDue(now, cur)
         if this.ctx.IsPreempted()
             return
+        ; an Ado's Takeover song started: the stage replaces the island, so
+        ; the task stops (live 2026-11-28: fishing and sell walked into it)
+        this._TakeoverSync()
+        if (this.state.takeover && cur.name != "recovery") {
+            this.ctx.RequestPreempt()
+            this.Log(StrTitle(cur.name) ": interrupted for Ado's takeover")
+            return
+        }
         nxt := this._Pick(now, win)
         if (IsObject(nxt) && nxt !== cur && nxt.priority < cur.priority && !(HasMethod(cur, "Holds") && cur.Holds(nxt))) {
             this.ctx.RequestPreempt()
@@ -1254,13 +1262,32 @@ class App {
         this._LimboSync()
         this.state.limboHeld := held
         this.state.limboMode := this._LimboMode()     ; follows the Fishing page switch
+        this._TakeoverSync()
         list := this._tasks
-        if (win = "missing") {
+        ; no window, or an Ado's Takeover song: recovery only (a rejoin, a
+        ; ghost server; its stuck reset waits for the song to end)
+        if (win = "missing" || this.state.takeover) {
             list := []
             if IsObject(this.recovery)
                 list.Push(this.recovery)
         }
         return Scheduler.Next(list, this.state, now)
+    }
+
+    ; state.takeover follows the biome (Biomes.IsTakeover). Live 2026-11-28
+    ; 02:54..03:34: five songs in a row; every task walked into the stage,
+    ; 4 re-walks without a fish rejoined, then paused the macro, twice.
+    ; When the songs end the player is not at the fishing spot: re-path.
+    _TakeoverSync() {
+        on := Biomes.IsTakeover(this.state.biome)
+        if (on && !this.state.takeover) {
+            this.state.takeover := true
+            this.Log("Ado's takeover is playing (" this.state.biome "): the macro waits until it ends")
+        } else if (!on && this.state.takeover) {
+            this.state.takeover := false
+            this.state.needRepath := true
+            this.Log("Ado's takeover ended: back to the tasks")
+        }
     }
 
     _StartNext(now, win) {
@@ -1329,6 +1356,8 @@ class App {
     ; "Idle" (2026-11-20: a user read it as idle mode while the Portable
     ; Crack was on hold). Dashboard / overlay translate it (UiLogic.TaskText).
     _WaitNote() {
+        if (HasProp(this.state, "takeover") && this.state.takeover)
+            return "Waiting: Ado's takeover is playing"
         if (this._taskMap.Has("limbo") && this.cfg.Get("Limbo.enabled", 0) && !this.state.inLimbo) {
             l := this._taskMap["limbo"], at := ""
             if HasMethod(l, "HoldClock")

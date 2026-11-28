@@ -29,6 +29,23 @@ class Biomes {
         return false
     }
 
+    ; Ado's Takeover (event, live 2026-11-28): Ado's songs play as biomes.
+    ; Each is a cutscene on a stage that replaces the island (letterboxed
+    ; camera, no fishing panel, "Aura equipping is disabled during this
+    ; event"): App runs no task until it ends. Sol's own biomes are Latin
+    ; capitals, so any name with kana / kanji is a song (a new one too).
+    static TakeoverSongs := ["うっせぇわ", "唱", "踊", "ビバリウム", "モンストロ"]
+
+    static IsTakeover(name) {
+        n := Trim(String(name), " `t")
+        if (n = "")
+            return false
+        for s in Biomes.TakeoverSongs
+            if (n == s)
+                return true
+        return RegExMatch(n, "[\x{3040}-\x{30FF}\x{3400}-\x{9FFF}\x{FF66}-\x{FF9F}]") ? true : false
+    }
+
     static Find(cfg, name) {
         n := Biomes.Norm(name)
         list := []
