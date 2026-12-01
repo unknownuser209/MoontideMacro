@@ -459,15 +459,6 @@ Test_Screens_QuestPageReads() {
     }
 }
 
-Test_Screens_BoardPromptReads() {
-    ; live 18:26:58: the board's prompt beside the player; the crop is x
-    ; 960.., y 700.. of PromptBox
-    AssertTrue(RegExMatch(Ocr.ReadFile(A_ScriptDir "\screens\minions_prompt_board.png", 0, 0, 260, 110), MinionsTask.PromptRe), "See Quests reads")
-    b := MinionsTask.PromptBox
-    for f in ["world_day", "inventory_day"]
-        AssertTrue(!RegExMatch(ScrRead(f, b), MinionsTask.PromptRe), f ": no prompt")
-}
-
 ; L45 14:15: the Bossraid Portal's window over a fight, E opened it
 Test_Screens_RaidWindowReads() {
     AssertTrue(RegExMatch(ScrRead("raid_open_night", ObbyTask.RaidBox), ObbyTask.RaidRe), "its difficulty line reads")

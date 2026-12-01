@@ -192,10 +192,12 @@ class SellTask {
         ; obby or a lost fishing spot): his shop has nothing to sell, so it is
         ; skipped - live 2026-11-10: 77 of 132 trips sold 0 fish, ~8 s each in
         ; the shop. The start-of-run sell (fish from before) always sells.
-        empty := (this.state.HasProp("fishLoops") ? this.state.fishLoops : 0) = 0
-            && !(this.state.HasProp("startSell") && this.state.startSell)
+        ; keep fish (General.keepFish): never sold, not even at the start
+        keep := FishLogic.KeepFish(this.cfg)
+        empty := keep || ((this.state.HasProp("fishLoops") ? this.state.fishLoops : 0) = 0
+            && !(this.state.HasProp("startSell") && this.state.startSell))
         if empty {
-            d.log.Call("sell: nothing caught since the last sell - skipping the shop")
+            d.log.Call(keep ? "sell: keep fish is on - skipping the shop" : "sell: nothing caught since the last sell - skipping the shop")
             ; his text first: the Leave button only shows once it is clicked
             ; through (live 10:28: three Leave clicks on the text did nothing)
             if !this._SkipText(ctx)
@@ -312,7 +314,7 @@ class SellTask {
                     return 1
             if (waited >= c.waitMs)
                 return 0
-            if !io.Wait(c.pollMs, ctx)
+            if !io.Wait(Lag.Ms(c.pollMs), ctx)
                 return -1
             waited += c.pollMs
         }
@@ -361,11 +363,11 @@ class SellTask {
         io := this.deps.io
         a := dlg["a"]
         io.MoveTo(a[1], a[2])
-        if !io.Wait(dlg["aGapMs"], ctx)
+        if !io.Wait(Lag.Ms(dlg["aGapMs"]), ctx)
             return false
         Loop dlg["aClicks"] {
             io.ClickHere()
-            if !io.Wait(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"], ctx)
+            if !io.Wait(Lag.Ms(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"]), ctx)
                 return false
         }
         return true
@@ -376,11 +378,11 @@ class SellTask {
         io := this.deps.io
         a := dlg["a"]
         io.MoveTo(a[1], a[2])
-        if !io.Wait(dlg["aGapMs"], ctx)
+        if !io.Wait(Lag.Ms(dlg["aGapMs"]), ctx)
             return false
         Loop dlg["aClicks"] {
             io.ClickHere()
-            if !io.Wait(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"], ctx)
+            if !io.Wait(Lag.Ms(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"]), ctx)
                 return false
         }
         return FishLogic.ClickAt(io, ctx, dlg["b"], dlg["bPreMs"], dlg["bAfterMs"])
@@ -445,7 +447,7 @@ class SellTask {
             d.log.Call("sell: the Fishing Shop did not open")
             return SellTask.ShopMissed
         }
-        if !io.Wait(sc.settleMs, ctx)
+        if !io.Wait(Lag.Ms(sc.settleMs), ctx)
             return -1
         tOpen := A_TickCount - tOpen
         sold := 0
@@ -488,7 +490,7 @@ class SellTask {
                 if (A_Index > 1) {
                     d.log.Call("sell: the Sell Confirm popup is still open - pressing Sell again")
                     Screen.WithMode("C", () => io.MoveTo(lp["confirm"][1] + 4, lp["confirm"][2] + 3))    ; a small move first
-                    if !io.Wait(80, ctx)
+                    if !io.Wait(Lag.Ms(80), ctx)
                         return -1
                 }
                 if !Screen.WithMode("C", () => FishLogic.ClickAt(io, ctx, lp["confirm"], lp["confirmPreMs"], 0))
@@ -512,7 +514,7 @@ class SellTask {
                 break
             }
             p4 := A_TickCount
-            if !io.Wait(sc.afterSellMs, ctx)
+            if !io.Wait(Lag.Ms(sc.afterSellMs), ctx)
                 return -1
             for i, v in [p1 - p0, p2 - p1, p3 - p2, p4 - p3, A_TickCount - p4]
                 ph[i] += v
@@ -557,7 +559,7 @@ class SellTask {
                 return 1
             if (waited >= sc.popupMs)
                 return 0
-            if !io.Wait(sc.pollMs, ctx)
+            if !io.Wait(Lag.Ms(sc.pollMs), ctx)
                 return -1
             waited += sc.pollMs
         }
@@ -688,7 +690,7 @@ class SellTask {
                 return 1
             if (waited >= timeoutMs)
                 return 0
-            if !io.Wait(sc.pollMs, ctx)
+            if !io.Wait(Lag.Ms(sc.pollMs), ctx)
                 return -1
             waited += sc.pollMs
         }
@@ -704,7 +706,7 @@ class SellTask {
                 return 1
             if (waited >= SellTask.GridWaitMs)
                 return 0
-            if !io.Wait(SellTask.ShopChecks.pollMs, ctx)
+            if !io.Wait(Lag.Ms(SellTask.ShopChecks.pollMs), ctx)
                 return -1
             waited += SellTask.ShopChecks.pollMs
         }
@@ -718,7 +720,7 @@ class SellTask {
         more := lp["more"]
         moreXs := FishLogic.Xs(more["rect"][1], more["rect"][3], more["stride"])
         Loop lp["maxRounds"] {
-            if !io.Wait(lp["startDelayMs"], ctx)
+            if !io.Wait(Lag.Ms(lp["startDelayMs"]), ctx)
                 return false
             if !FishLogic.ClickAt(io, ctx, lp["item"], lp["itemPreMs"], lp["itemPostMs"])
                 return false
@@ -731,7 +733,7 @@ class SellTask {
                 if !FishLogic.ClickAt(io, ctx, lp["loaded"]["closeClick"], lp["loaded"]["closePreMs"], 0)
                     return false
             }
-            if !io.Wait(lp["afterLoadMs"], ctx)
+            if !io.Wait(Lag.Ms(lp["afterLoadMs"]), ctx)
                 return false
             if !FishLogic.ClickAt(io, ctx, lp["confirm"], lp["confirmPreMs"], lp["confirmPostMs"])
                 return false
@@ -754,7 +756,7 @@ class SellTask {
                 return "loaded"
             if (now.Call() - start >= ld["timeoutMs"])
                 return "timeout"
-            if !io.Wait(ld["pollMs"], ctx)
+            if !io.Wait(Lag.Ms(ld["pollMs"]), ctx)
                 return "stopped"
         }
     }

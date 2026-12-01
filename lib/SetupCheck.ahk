@@ -67,13 +67,13 @@ class SetupCheck {
     ; needed when ANY of them is on. Prefixes not listed here are only counted.
     ; (audit 2026-11-20: the inventory, aura storage and chat steps were not
     ; listed, so "none is needed" showed while Limbo, merchants, potions,
-    ; biome items, the obby or hunting skipped for want of them)
-    static InvNeeds := [["merchant.enabled", 1], ["Limbo.enabled", 0], ["BiomeItems.enabled", 0], ["Hunting.cursedRune", 0], ["DailyQuests.usePotions", 0]]
+    ; biome items or the obby skipped for want of them)
+    static InvNeeds := [["merchant.enabled", 1], ["Limbo.enabled", 0], ["BiomeItems.enabled", 0], ["DailyQuests.usePotions", 0]]
     static CalNeeds := [
         ["inv_open", SetupCheck.InvNeeds], ["inv_items_tab", SetupCheck.InvNeeds], ["inv_search", SetupCheck.InvNeeds],
         ["inv_use", SetupCheck.InvNeeds], ["inv_tile1_rect", SetupCheck.InvNeeds], ["inv_desc_rect", SetupCheck.InvNeeds],
-        ["aura_", [["Obby.enabled", 0], ["Minions.enabled", 0]]],
-        ["chat_rect", [["merchant.enabled", 1], ["Hunting.bossAlert", 1], ["Hunting.orbAlert", 0]]],
+        ["aura_", [["Obby.enabled", 0]]],
+        ["chat_rect", [["merchant.enabled", 1]]],
         ["fisher_", [["Craft.enabled", 1]]],
         ["cauldron_", [["Craft.cauldron", 0]]],
         ["stella_", [["Craft.cauldron", 0]]],

@@ -22,7 +22,6 @@
 #Include %A_LineFile%\..\tasks\InvFind.ahk
 #Include %A_LineFile%\..\tasks\Obby.ahk
 #Include %A_LineFile%\..\Plugins.ahk
-#Include %A_LineFile%\..\plugins\hunting\Hunting.ahk
 #Include %A_LineFile%\..\tasks\MemoryMatch.ahk
 #Include %A_LineFile%\..\tasks\Limbo.ahk
 #Include %A_LineFile%\..\tasks\Merchant.ahk
@@ -199,9 +198,9 @@ class App {
     static SkipRejoinAt := 3         ; that many skips in a row: rejoin (RecoveryTask.RequestUnlock)
     ; tasks that leave you away from the fishing spot: the sell trip (back
     ; to the spot through the Fisher) runs next when fishing is on
-    static MovesAway := Map("quests", 1, "obby", 1, "minions", 1, "merchant", 1, "memorymatch", 1)
+    static MovesAway := Map("quests", 1, "obby", 1, "merchant", 1, "memorymatch", 1)
     static DrainMs := 5000
-    static Order := ["potions", "recovery", "merchant", "craft", "autocal", "biomeitems", "quests", "obby", "memorymatch", "dailyquests", "minions", "sell", "limbo", "fishing"]
+    static Order := ["potions", "recovery", "merchant", "craft", "autocal", "biomeitems", "quests", "obby", "memorymatch", "dailyquests", "sell", "limbo", "fishing"]
     static KeyNames := ["start", "pause", "stop"]
     static KeyDefaults := Map("start", "F1", "pause", "F2", "stop", "F3")
     static Msg := Map(
@@ -215,8 +214,10 @@ class App {
 
     static _Dep(d, k, def := "") => d.Has(k) ? d[k] : def
 
-    ; The built-in plugins (lib\plugins\), always loaded: [class name, manifest]
-    static BuiltinPlugins() => [["HuntingPlugin", HuntingPlugin.Manifest]]
+    ; The built-in plugins (lib\plugins\), always loaded: [class name, manifest].
+    ; None now: the Halloween "Orb & boss hunting" one was removed 2026-11-28
+    ; (the event is over); kept for a future built-in plugin.
+    static BuiltinPlugins() => []
 
     __New(deps) {
         d := (deps is Map) ? deps : Map()
@@ -332,19 +333,13 @@ class App {
         this.lw := this.lwFactory.Call()
         this._everStarted := false
 
-        ; one boss report for the chat line and the hunt's fight (no double
-        ; message for one spawn); made before the tasks (MinionsTask takes it)
-        this.sinister := d.Has("sinister") ? d["sinister"]
-            : SinisterReport({webhook: this.wh, cfg: this.cfg, log: this._logFn, ghost: () => this._GhostNow()})
-        ; the boss without the chat: the biome clock stops while it lives
-        this.clock := d.Has("clock") ? d["clock"] : ClockWatch({report: this.sinister, log: this._logFn})
         ; tasks
         this._taskMap := Map()
         if d.Has("tasks") {
             for name, t in d["tasks"]
                 this._taskMap[name] := t
         } else {
-            for name in ["recovery", "merchant", "craft", "autocal", "biomeitems", "quests", "obby", "memorymatch", "dailyquests", "minions", "sell", "limbo", "fishing"] {
+            for name in ["recovery", "merchant", "craft", "autocal", "biomeitems", "quests", "obby", "memorymatch", "dailyquests", "sell", "limbo", "fishing"] {
                 t := this._DefaultTask(name)
                 if IsObject(t)
                     this._taskMap[name] := t
@@ -396,8 +391,7 @@ class App {
             this.chat := d["chatWatch"]
         } else {
             this.chat := ChatWatch({cfg: this.cfg, webhook: this.wh, log: this._logFn
-                , onFound: ObjBindMethod(this, "_OnChatMerchant"), onBoss: ObjBindMethod(this, "_OnChatBoss")
-                , onOrb: ObjBindMethod(this, "_OnChatOrb"), startOld: true})
+                , onFound: ObjBindMethod(this, "_OnChatMerchant"), startOld: true})
         }
     }
 
@@ -426,9 +420,6 @@ class App {
                 case "obby": return ObbyTask({cfg: cfg, webhook: this.wh, log: this._logFn, aura: () => this._AuraNow()
                     , hintPath: App.DefaultRoot() "\data\aura_hints.json"
                     , respawnAfter: ra})
-                case "minions": return MinionsTask({cfg: cfg, webhook: this.wh, log: this._logFn, aura: () => this._AuraNow()
-                    , hintPath: App.DefaultRoot() "\data\aura_hints.json"
-                    , biome: () => this._BiomeNow(), ghost: () => this._GhostNow(), sinister: this.sinister, state: this.state})
                 case "memorymatch": return MemoryMatchTask({cfg: cfg, webhook: this.wh, log: this._logFn, respawnAfter: ra})
                 case "merchant": return MerchantTask({cfg: cfg, webhook: this.wh, log: this._logFn, respawnAfter: ra})
                 case "recovery": return RecoveryTask({cfg: cfg, webhook: this.wh, log: this._logFn})
@@ -613,9 +604,12 @@ class App {
         this._started := true
         ; speed (2026-11-13): 1 ms timer while running, so every wait and
         ; screen poll lands on time (Windows' default 15.6 ms ticks rounded
-        ; each one up; counted with the walks' and hunts' own requests)
+        ; each one up; counted with the walks' own requests)
         if this._hiResOn
             try Input.HiRes(true)
+        Lag.Use(this.cfg)                       ; laggy PC mode (General.laggyPc): longer waits this run
+        if (Lag.F > 1)
+            this.Log("laggy PC mode: menu, shop and respawn waits x" Lag.F)
         this._startedAt := this.Now()
         this._uptime := 0
         this._loops := 0
@@ -980,8 +974,8 @@ class App {
 
     ; ---- idle mode ----------------------------------------------------------------
     ; General.idleMode=1 (the owner, 2026-11-17): Start only WATCHES. Biomes
-    ; and auras come from the Roblox log (no focus needed); the chat and the
-    ; biome clock are read from Roblox's own window image (Ocr.Win:
+    ; and auras come from the Roblox log (no focus needed); the chat is read
+    ; from Roblox's own window image (Ocr.Win:
     ; PrintWindow, so Roblox may sit behind other windows, not minimized);
     ; rare biome / aura screenshots likewise (Screenshot.FromWindow). No task
     ; runs and nothing is sent: no clicks, no mouse moves (ChatWatch.NoHover),
@@ -989,7 +983,7 @@ class App {
     ; window. No anti-AFK either: Roblox's own 20 minute idle kick can still
     ; disconnect an untouched client.
 
-    static IdleStartMsg := "Idle mode: reading biomes, auras, chat and the biome clock only; no clicks or keys, Roblox can stay behind other windows."
+    static IdleStartMsg := "Idle mode: reading biomes, auras and chat only; no clicks or keys, Roblox can stay behind other windows."
         . " No anti-AFK or auto-rejoin either: Roblox's 20 minute idle kick ends the watch"
     static IdleNote := "Idle (watching)"
 
@@ -1488,7 +1482,7 @@ class App {
             ; buy if due) to the fishing spot right away, instead of fishing
             ; failing to find its panel first
             ; the same after every task that walks away from the fishing spot
-            ; (live 2026-11-10: after minions / obby / merchant fishing
+            ; (live 2026-11-10: after an obby / merchant run fishing
             ; looked for its panel, failed, saved a screen, then re-pathed)
             ; craft (its cauldron part ends with a respawn) and recovery (a
             ; stuck reset, a rejoin) only sometimes: they say so themselves
@@ -1600,6 +1594,17 @@ class App {
         scr := this._TidyScreen()
         if IsObject(scr)
             try items.Push(this._FreshItem(scr.TidyItem(task.name != "fishing"), "title"))   ; the title screen is read first
+        ; an aura with skills takes E, the talk key (ObbyTask.SkillAuraItem, live
+        ; 2026-11-28: Tree House on, every sell walk missed Captain Flarg): off
+        ; before the next walk; not between catches
+        if (IsObject(scr) && task.name != "fishing" && HasMethod(scr, "SkillAuraItem"))
+            try items.Push(scr.SkillAuraItem())
+        ; a rolled aura the game put on ([Auras] unequipRolled, BiomeEvents.rolledOn,
+        ; 2026-11-29: its effects lag the game): off after any task, fishing
+        ; too (rolls come mid-fishing), once per roll
+        be := this.HasOwnProp("be") ? this.be : ""
+        if (IsObject(scr) && IsObject(be) && be.HasOwnProp("rolledOn") && be.rolledOn != "" && HasMethod(scr, "RolledAuraItem"))
+            try items.Push(scr.RolledAuraItem(() => be.rolledOn, () => be.rolledOn := ""))
         return items
     }
 
@@ -1722,9 +1727,9 @@ class App {
         return true
     }
 
-    ; the chat is read for the merchants and for the bosses' and orbs' lines
-    ; (the bosses' and orbs' only while the hunting plugin is on)
-    _ChatOn() => (this.cfg.Get("merchant.enabled", 1) || HuntingPlugin.ChatWanted(this.cfg)) ? true : false
+    ; the chat is read for the merchants only (the Halloween boss / orb lines
+    ; went with the hunting plugin, 2026-11-28)
+    _ChatOn() => this.cfg.Get("merchant.enabled", 1) ? true : false
 
     _ChatPollMs() {
         s := this.cfg.Get("merchant.chatPollSec", ChatWatch.DefaultPollSec)
@@ -1734,30 +1739,10 @@ class App {
     }
 
     _OnChatMerchant(name) {
-        if !this.cfg.Get("merchant.enabled", 1)  ; the chat is read for the bosses: no visits
+        if !this.cfg.Get("merchant.enabled", 1)  ; merchants off: no visits
             return
         if IsObject(this.merchant)
             try this.merchant.Notify(name)
-    }
-
-    ; A boss named in the chat: its Discord message (the "sinister" event),
-    ; whether hunting is on or not (the user, 2026-11-15). Hunting.bossAlert 0
-    ; turns it off.
-    _OnChatBoss(boss) {
-        if !HuntingPlugin.BossOn(this.cfg)       ; the hunting plugin on, too
-            return
-        if IsObject(this.sinister)
-            try this.sinister.Spawn("chat:" boss ":" this.Now(), boss)
-    }
-
-    ; An orb named in the chat (2026-11-22, a tester): "<Name> orb has
-    ; spawned" on the same "sinister" (Boss) event. Off by default
-    ; (Hunting.orbAlert): orbs come in most weather biomes.
-    _OnChatOrb(name) {
-        if !HuntingPlugin.OrbOn(this.cfg)
-            return
-        if IsObject(this.sinister)
-            try this.sinister.Spawn("chat:orb:" name ":" this.Now(), "orb:" name)
     }
 
     _Focus() {
@@ -1991,13 +1976,6 @@ class App {
         return {known: IsObject(lw) && HasProp(lw, "AuraKnown") && lw.AuraKnown, name: IsObject(lw) && HasProp(lw, "CurrentAura") ? lw.CurrentAura : ""}
     }
 
-    ; The biome now, from the Roblox log (MinionsTask ends a hunt when it
-    ; changes): the log polled, then state.biome (BiomeEvents).
-    _BiomeNow() {
-        this.PollLogs()
-        return this.state.biome
-    }
-
     ; A join (live, or the last one at startup): a teleport / public join is a
     ; ghost server (RecoveryTask rejoins the private server), a private one
     ; clears it. A live join quiets aura clips for Auras.JoinQuietMs (the new
@@ -2033,7 +2011,7 @@ class App {
     ; takes the player to THE LIMBO inside the same server (Workspace
     ; .GlobalRolls.Limbo; no join in the Roblox log), so after a Stop + Start
     ; or an app restart nothing in the log says the player is still there:
-    ; with Limbo switched off the macro ran quests, the obby and minions in
+    ; with Limbo switched off the macro ran quests and the obby in
     ; it. inLimbo is kept in logs\limbo_session.flag with the Roblox session
     ; it was set in (log file + last join): the first poll after Start puts
     ; it back while that session goes on (Limbo on: waits by Eden; Limbo off:
@@ -2117,15 +2095,6 @@ class App {
         this._LimboSync()
     }
 
-    ; A ghost server now (MinionsTask's boss message is never sent from one):
-    ; state.ghost, or the last join was not from the private server link
-    ; (state.ghost stays false with recovery.antiGhost off). The log polled
-    ; first.
-    _GhostNow() {
-        this.PollLogs()
-        return (HasProp(this.state, "ghost") && this.state.ghost) || this._joinKind = "other"
-    }
-
     ; ---- status -----------------------------------------------------------------
 
     _TrackLoops() {
@@ -2170,14 +2139,6 @@ class App {
             return best " now"
         m := bestMs // 60000
         return best " in " (m < 60 ? m " min" : (m // 60) "h " Mod(m, 60) "m")
-    }
-
-    ; Orb mode on and not hunting now: why (MinionsTask.WaitNote), else "".
-    _OrbNote() {
-        if (!this._taskMap.Has("minions") || !this.cfg.Get("Minions.enabled", 0))
-            return ""
-        try return this._taskMap["minions"].WaitNote(this.state.biome)
-        return ""
     }
 
     ; Dev copy only (Help > Dev tools, [Dev] dim / dimPct): every monitor
@@ -2245,8 +2206,6 @@ class App {
             task := this._started ? this._note : ""
         if (this._display != "" && (task = "" || task = "Idle" || SubStr(task, 1, 8) = "Waiting:"))
             task := (task = "" ? "" : task ". ") this._display
-        if (task = "Fishing" && (n := this._OrbNote()) != "")
-            task .= ", " n
         up :=this._started ? this.Now() - this._startedAt : this._uptime
         biome := this.state.biome
         rare := this.state.rareActive ? true : false
@@ -2530,8 +2489,8 @@ class App {
         ok := (on, detail := "") => (on ? Emoji.Check " On" : Emoji.Cross " Off") (on && detail != "" ? "`n" detail : "")
         F := []
         n := cfg.Get("General.sellEvery", 15)
-        F.Push(Webhook.Field(Emoji.Fish " Fishing", ok(cfg.Get("General.fishing", 1), "sells every " n " catches"
-            (cfg.Get("General.sellAll", 1) ? " (all fish)" : ""))))     ; the sell's own default (FishLogic.Settings)
+        F.Push(Webhook.Field(Emoji.Fish " Fishing", ok(cfg.Get("General.fishing", 1), cfg.Get("General.keepFish", 0) ? "keeps the fish (no selling)"
+            : "sells every " n " catches" (cfg.Get("General.sellAll", 1) ? " (all fish)" : ""))))     ; the sell's own default (FishLogic.Settings)
         craft := cfg.Get("Craft.enabled", 1)
         pots := ""
         if craft {
@@ -2742,7 +2701,7 @@ class App {
         return "Sent " what ". Webhooks are marked [TEST]."
     }
 
-    ; Dev tools (2026-11-16): kind "sinister" | "aura" -> that alert sent to
+    ; Dev tools (2026-11-16): kind "aura" -> that alert sent to
     ; the webhook named hookName only, marked [TEST]; "disconnect" -> the
     ; running macro closes Roblox and rejoins (a real rejoin). -> message.
     FakeAlert(kind, hookName := "") {
@@ -2763,15 +2722,6 @@ class App {
         if !IsObject(hook)
             return this._TestRefused("pick a webhook with a saved URL first.")
         switch kind {
-            case "sinister":
-                rep := SinisterReport({webhook: this.wh, cfg: this.cfg, ghost: () => false, hook: hook, test: true
-                    , log: (t) => this.Log(t)})
-                if !rep.Spawn("TEST-" this.Now(), "p")
-                    return this._TestRefused("the boss card was not sent (the log says why; a private server link is needed).")
-                ; the dead edit 15 s later, as when the hunt sees it die
-                this.timerFn.Call(() => rep.Killed("test"), -15000)
-                this.Log("Test event: fake Sinister P. spawn to webhook " hookName)
-                return "Sent a fake Sinister P. card to " hookName ". It changes to 'Sinister P. is dead' in 15 s."
             case "aura":
                 name := ""
                 try name := this.be.AuraAlertTo(hook)
@@ -3005,6 +2955,11 @@ class App {
             if IsObject(nv)
                 return Input.RouteList(nv)
         }
+        ; the walk TaskEnv.Route plays: the creator's newer shipped one over
+        ; the creator's older recording (Memory Match moved, 2026-11-30)
+        sh := RouteRecorder.ShippedFor(name, (r is Map && r.Has(name)) ? r[name] : "")
+        if IsObject(sh)
+            return Input.RouteList(sh)
         if !(r is Map && r.Has(name)) {
             b := RouteRecorder.BuiltinWalk(r, name, this.cfg.Get("General.vip", 1) != 0)
             return IsObject(b) ? b.steps : "not recorded yet: press Record first"
@@ -3170,8 +3125,8 @@ class App {
     ; Never throws (a timer). Remote polling waits while a timed walk plays:
     ; a request there would hold its key down longer (see _TickBody).
     ServiceTick() {
-        ; mid-reel: everything here can wait the ~8 s (remote HTTP polls, the
-        ; clock OCR, webhook posts, the stats page); its own timestamps run
+        ; mid-reel: everything here can wait the ~8 s (remote HTTP polls,
+        ; webhook posts, the stats page); its own timestamps run
         ; each step on the first tick after the reel
         if Input.InReel
             return
@@ -3181,13 +3136,6 @@ class App {
         ; plugins' OnTick (not mid-reel or mid-walk, like the remote)
         if (IsObject(this.plugins) && !Input.InRoute)
             this._ServiceStep("plugins", () => this.plugins.Call("OnTick"))
-        ; PUMPKIN MOON / GRAVEYARD: a stopped clock = a Sinister boss (no
-        ; chat needed); never mid-walk (a read there stretches a key hold).
-        ; Only while started: stopped, the log is not polled, so the biome is
-        ; the last run's and a frozen clock (a disconnect, the title screen)
-        ; would ping a boss that is not there
-        if (IsObject(this.clock) && this._started && !Input.InRoute && HuntingPlugin.BossOn(this.cfg) && (this._Active() || (this._idle && Ocr.Win)))
-            this._ServiceStep("clock", () => this.clock.Tick(this.state.biome))
         ; the run's tick sends Discord messages, but it only runs while the
         ; macro is started: stopped, Dev tools' fake alerts (and the dashboard's
         ; messages) sat in the queue (2026-11-16, "theres nothing in discord")

@@ -36,7 +36,7 @@ class Profiles {
 
     ; real settings the macro reads that have no settings.ini default
     ; ([key, default the code uses])
-    static Extra := [["Quests.enabled", "1"], ["Merchant.enabled", "1"], ["Merchant.chatPollSec", "5"], ["Minions.normal", "0"]]
+    static Extra := [["Quests.enabled", "1"], ["Merchant.enabled", "1"], ["Merchant.chatPollSec", "5"]]
 
     ; never exported or imported: dry run is only turned off with its own
     ; question, a shared file must not point the updater elsewhere
@@ -51,8 +51,8 @@ class Profiles {
 
     static Description(name) {
         switch name {
-            case "AFK fishing": return "Fish, sell, quests, merchants and crafting. No obby, Memory Match or hunting."
-            case "Biome hunting": return "Fishing plus biome items and rare biome alerts. No obby, Memory Match or hunting."
+            case "AFK fishing": return "Fish, sell, quests, merchants and crafting. No obby or Memory Match."
+            case "Biome hunting": return "Fishing plus biome items and rare biome alerts. No obby or Memory Match."
             case "Overnight safe": return "Only the steady parts, with auto-rejoin and anti-AFK. Nothing that spends Drives."
             case "Memory Match only": return "Plays the Memory Match board. Fishing, quests, merchants and crafting off."
         }
@@ -63,22 +63,22 @@ class Profiles {
         switch name {
             case "AFK fishing": return [
                 ["General.fishing", 1], ["General.sellAll", 1], ["Quests.enabled", 1], ["Merchant.enabled", 1], ["Craft.enabled", 1],
-                ["Obby.enabled", 0], ["MemoryMatch.enabled", 0], ["Minions.enabled", 0], ["Limbo.enabled", 0],
+                ["Obby.enabled", 0], ["MemoryMatch.enabled", 0], ["Limbo.enabled", 0],
                 ["Recovery.enabled", 1], ["Recovery.antiGhost", 1]]
             case "Biome hunting": return [
                 ["General.fishing", 1], ["BiomeItems.enabled", 1], ["BiomeItems.strangeController", 1], ["BiomeItems.biomeRandomizer", 1],
                 ["General.everyonePing", 1], ["Medal.onRareBiome", 1], ["Merchant.enabled", 1],
-                ["Obby.enabled", 0], ["MemoryMatch.enabled", 0], ["Minions.enabled", 0], ["Limbo.enabled", 0],
+                ["Obby.enabled", 0], ["MemoryMatch.enabled", 0], ["Limbo.enabled", 0],
                 ["Recovery.enabled", 1], ["Recovery.antiGhost", 1]]
             case "Overnight safe": return [
                 ["General.fishing", 1], ["Quests.enabled", 1], ["Merchant.enabled", 1], ["Craft.enabled", 1], ["Craft.cauldron", 0],
-                ["BiomeItems.biomeSelector", 0], ["Obby.enabled", 0], ["MemoryMatch.enabled", 0], ["Minions.enabled", 0], ["Limbo.enabled", 0],
+                ["BiomeItems.biomeSelector", 0], ["Obby.enabled", 0], ["MemoryMatch.enabled", 0], ["Limbo.enabled", 0],
                 ["Recovery.enabled", 1], ["Recovery.antiGhost", 1]]
             ; "crafting off" includes Stella's cauldron (bug hunt 2026-11-27:
             ; it runs without the Fish shop and kept using the materials)
             case "Memory Match only": return [
                 ["MemoryMatch.enabled", 1], ["General.fishing", 0], ["Quests.enabled", 0], ["Merchant.enabled", 0], ["Craft.enabled", 0],
-                ["Craft.cauldron", 0], ["BiomeItems.enabled", 0], ["Obby.enabled", 0], ["Minions.enabled", 0], ["Limbo.enabled", 0],
+                ["Craft.cauldron", 0], ["BiomeItems.enabled", 0], ["Obby.enabled", 0], ["Limbo.enabled", 0],
                 ["Recovery.enabled", 1], ["Recovery.antiGhost", 1]]
         }
         throw ValueError("Profiles: no profile '" name "'")

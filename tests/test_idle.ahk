@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 ; Tests for idle mode (General.idleMode, 2026-11-17): Start only reads the
-; Roblox log, the chat and the biome clock; no task, no focus, no mouse, no
+; Roblox log and the chat; no task, no focus, no mouse, no
 ; keys. App parts use the fakes of test_app.ahk; the window source (Ocr.Win /
 ; Screenshot.FromWindow) is checked on a small window of our own placed off
 ; every screen (never shown over Roblox, never activated).
@@ -115,7 +115,7 @@ Test_Idle_StartRunsNoTaskAndSendsNoInput() {
         t.rb.fs := false                        ; and not usable for the normal run
         AssertTrue(t.app.Start(), "started")
         AssertTrue(t.app.IsStarted(), "is started")
-        AssertTrue(IdleHas(t.ui.logs, "Idle mode: reading biomes, auras, chat and the biome clock only"), "idle start logged")
+        AssertTrue(IdleHas(t.ui.logs, "Idle mode: reading biomes, auras and chat only"), "idle start logged")
         AssertTrue(!t.app.ctx.IsPaused(), "not paused for the window")
         AssertEq(t.timers.Length, 1, "the tick runs")
         IdleTicks(t, 4)
@@ -187,38 +187,23 @@ Test_Idle_StartWithoutRobloxAndResume() {
     }
 }
 
-Test_Idle_ClockReadWithRobloxBehind() {
-    t := IdleMake()
-    try {
-        ck := IdleFakeClock()
-        t.app.clock := ck
-        t.rb.activeOk := false
-        t.app.ServiceTick()
-        AssertEq(ck.n, 0, "stopped, Roblox behind: no clock read")
-        t.app.Start()
-        t.app.ServiceTick()
-        AssertEq(ck.n, 1, "idle: clock read with Roblox behind")
-        t.app.Stop("test")
-        t.app.ServiceTick()
-        AssertEq(ck.n, 1, "stopped again: no read")
-    } finally {
-        IdleClear()
-    }
-}
-
-; stopped, the log is not polled: the biome is the last run's, so the clock
-; is not read even with Roblox in front (a frozen clock pinged a boss)
-Test_Idle_ClockNotReadWhileStopped() {
-    t := IdleMake(Map("General.idleMode", 0))
-    try {
-        ck := IdleFakeClock()
-        t.app.clock := ck
-        t.rb.activeOk := true
-        t.app.state.biome := "GRAVEYARD"
-        t.app.ServiceTick()
-        AssertEq(ck.n, 0, "stopped, Roblox in front: no clock read")
-    } finally {
-        IdleClear()
+; 2026-11-28: the biome clock (the Halloween boss detector) is gone: the
+; service tick reads no clock in idle mode or a normal run, in GRAVEYARD too
+Test_Idle_NoBiomeClockRead() {
+    for idle in [1, 0] {
+        t := IdleMake(Map("General.idleMode", idle))
+        try {
+            ck := IdleFakeClock()
+            t.app.clock := ck                   ; a leftover object is never used
+            t.rb.activeOk := !idle
+            t.app.state.biome := "GRAVEYARD"
+            t.app.Start()
+            t.app.ServiceTick()
+            AssertEq(ck.n, 0, (idle ? "idle" : "running") ": no clock read")
+            t.app.Stop("test")
+        } finally {
+            IdleClear()
+        }
     }
 }
 

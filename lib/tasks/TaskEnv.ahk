@@ -153,6 +153,11 @@ class TaskEnv {
             if IsObject(nv)
                 return nv
         }
+        ; the creator's newer walk over the creator's older one (Memory
+        ; Match moved, 2026-11-30); a player's own recording is kept
+        sh := RouteRecorder.ShippedFor(name, (r is Map && r.Has(name)) ? r[name] : "")
+        if IsObject(sh)
+            return sh
         if !(r is Map && r.Has(name)) {
             this.Problem("route:" name, "route '" name "' not found in data\routes.json (record it first): skipped")
             return ""
@@ -228,7 +233,8 @@ class TaskEnv {
         return true
     }
 
-    Wait(ms, ctx := "") => this.io.Wait(ms, ctx)
+    ; laggy PC mode (lib\Lag.ahk): every task wait Lag.Slow times longer
+    Wait(ms, ctx := "") => this.io.Wait(Lag.Ms(ms), ctx)
 
     ; Every line on the screen with its place (one read of the whole client;
     ; ~125 ms at 2560x1440), or of the rect r. [] when nothing reads.

@@ -42,3 +42,4 @@ dev/lights/*.flag
 plugins/*
 !plugins/README.txt
 !plugins/example_plugin.ahk.txt
+data/aura_hints_owed.txt

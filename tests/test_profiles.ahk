@@ -124,7 +124,7 @@ Test_Profiles_ExportHasNoSecrets() {
         AssertTrue(InStr(text, "`r`n") > 0, "CRLF lines")
         AssertTrue(r.n > 20, "counted settings: " r.n)
         ; ExportText scrubs the Windows user name too
-        cfg.Set("Minions.aura", "PfZephyr")
+        cfg.Set("Obby.route", "PfZephyr")
         AssertTrue(!InStr(Profiles.ExportText(cfg, "PfZephyr"), "PfZephyr"), "the user name is left out")
     } finally {
         try DirDelete(dir, true)
@@ -200,7 +200,7 @@ Test_Profiles_DashboardPage() {
     d := ""
     try {
         cfg := PfCfg(dir)
-        AssertEq(Dashboard.Pages[24], "Profiles", "Profiles keeps its index (later pages are appended after it)")
+        AssertEq(Dashboard.Pages[23], "Profiles", "Profiles keeps its index (later pages are appended after it; 24 until the Hunting page went, 2026-11-28)")
         AssertEq(Dashboard.Builders[Dashboard.PageIndex("Profiles")], "_PageProfiles", "its builder")
         AssertEq(Dashboard.Pages[Dashboard.LogPage], "Log", "LogPage unchanged")
         AssertEq(Dashboard.Hubs[Dashboard.HubOf("Profiles")].name, "Settings", "in the Settings hub")

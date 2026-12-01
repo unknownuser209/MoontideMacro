@@ -394,11 +394,11 @@ class FishLogic {
         ctx := CleanupCtx(ctx)
         if !FishLogic._Wheel(io, ctx, "up", cam["wheelUp"], cam["wheelGapMs"])
             return false
-        if !io.Wait(cam["pauseMs"], ctx)
+        if !io.Wait(Lag.Ms(cam["pauseMs"]), ctx)
             return false
         if !FishLogic._Wheel(io, ctx, "down", cam["wheelDown"], cam["wheelGapMs"])
             return false
-        return io.Wait(cam["afterMs"], ctx)
+        return io.Wait(Lag.Ms(cam["afterMs"]), ctx)
     }
 
     static _Wheel(io, ctx, dir, total, gapMs) {
@@ -420,10 +420,10 @@ class FishLogic {
         if (IsObject(ctx) && ctx.ShouldStop())
             return false
         io.MoveTo(pt[1], pt[2])
-        if !io.Wait(preMs, ctx)
+        if !io.Wait(Lag.Ms(preMs), ctx)
             return false
         io.ClickHere()
-        return io.Wait(postMs, ctx)
+        return io.Wait(Lag.Ms(postMs), ctx)
     }
 
     ; Fills any missing deps member with the real implementation.
@@ -461,11 +461,17 @@ class FishLogic {
     ; (hunting only, 2026-10-31).
     static TripWanted(cfg) => (cfg.Get("General.fishing", 1) || cfg.Get("Craft.enabled", 1)) ? true : false
 
+    ; Keep fish (General.keepFish, 2026-11-29, a user's wish): nothing is
+    ; ever sold; catches never make a trip due (a re-path still walks).
+    static KeepFish(cfg) => cfg.Get("General.keepFish", 0) ? true : false
+
     static SellDue(state, cfg) {
         if !FishLogic.TripWanted(cfg)
             return false
         if (state.HasProp("needRepath") && state.needRepath)
             return true
+        if FishLogic.KeepFish(cfg)
+            return false
         return state.fishLoops >= FishLogic.SellEvery(cfg)
     }
 
@@ -834,7 +840,7 @@ class FishLogic {
         if deps.roblox.Focus()
             return true
         deps.log.Call(who ": Roblox window not focused")
-        deps.io.Wait(FishLogic.FocusRetryMs, ctx)
+        deps.io.Wait(Lag.Ms(FishLogic.FocusRetryMs), ctx)
         return false
     }
 

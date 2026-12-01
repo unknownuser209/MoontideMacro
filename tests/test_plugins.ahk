@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
-; Tests for the plugin system (lib\Plugins.ahk), the built-in hunting plugin
-; (lib\plugins\hunting\Hunting.ahk, the Limited tab before 2026-11-26), the
-; [Limited] -> [Hunting] settings move and the Plugins tab.
+; Tests for the plugin system (lib\Plugins.ahk) and the Plugins tab. No
+; built-in plugin ships now (the Halloween "Orb & boss hunting" one was
+; removed 2026-11-28); the built-in mechanism stays for a future one.
 #Include ..\lib\App.ahk
 
 PlTmp() {
@@ -290,47 +290,34 @@ Test_Plugins_RealCheckCatchesBrokenCode() {
     } finally DirDelete(root, true)
 }
 
-; ---- the built-in hunting plugin and the [Limited] move ------------------------------
+; ---- no built-in plugin (2026-11-28) ------------------------------------------
 
-Test_Plugins_LimitedKeysMoveToHunting() {
+; Halloween over: the built-in "Orb & boss hunting" plugin is gone. A new
+; install has no plugin switch; an old settings.ini's Plugins.hunting is
+; dropped on load (Config.RetiredKeys) and a file plugin may not take the
+; id; a host with no built-ins boots, scans and lists the plugins\ ones.
+Test_Plugins_NoBuiltinPlugins() {
+    AssertEq(App.BuiltinPlugins().Length, 0, "no built-in plugin")
     d := PlTmp()
     try {
+        c := Config.Load(d)
+        AssertEq(c.Get("Plugins.hunting", "none"), "none", "no hunting switch on a new install")
+        AssertEq(c.Get("Plugins.mover", "none"), "none", "a file plugin has no default (off until switched on)")
         f := FileOpen(d "\settings.ini", "w", "UTF-8-RAW")
-        f.Write("[Limited]`r`nbossAlert=0`r`norbAlert=1`r`ncursedRune=1`r`n[Minions]`r`nenabled=1`r`n")
+        f.Write("[Plugins]`r`nhunting=1`r`nfast=1`r`n")
         f.Close()
-        cfg := Config.Load(d)
-        AssertEq(cfg.Get("Hunting.bossAlert", 1), 0, "boss alert moved")
-        AssertEq(cfg.Get("Hunting.orbAlert", 0), 1, "orb alert moved")
-        AssertEq(cfg.Get("Hunting.cursedRune", 0), 1, "rune moved")
-        AssertEq(cfg.Get("Limited.bossAlert", "gone"), "gone", "old key gone")
-        AssertEq(cfg.Get("Minions.enabled", 0), 1, "hunt settings kept")
-        cfg.Save()
-        t := FileRead(d "\settings.ini", "UTF-8")
-        AssertTrue(!InStr(t, "[Limited]") && InStr(t, "[Hunting]"), "the file has [Hunting], no [Limited]")
-        ; a value already in [Hunting] wins over an old [Limited] one
-        f := FileOpen(d "\settings.ini", "w", "UTF-8-RAW")
-        f.Write("[Hunting]`r`norbAlert=0`r`n[Limited]`r`norbAlert=1`r`n")
-        f.Close()
-        AssertEq(Config.Load(d).Get("Hunting.orbAlert", 9), 0, "the new key kept")
-        ; a new install has the plugin on
-        d2 := PlTmp()
-        c2 := Config.Load(d2)
-        AssertEq(c2.Get("Plugins.hunting", 0), 1, "hunting plugin on by default")
-        AssertEq(c2.Get("Plugins.mover", "none"), "none", "a file plugin has no default (off until switched on)")
-        DirDelete(d2, true)
+        c := Config.Load(d)
+        AssertEq(c.Get("Plugins.hunting", "gone"), "gone", "the old switch dropped")
+        AssertEq(c.Get("Plugins.fast", 0), 1, "a file plugin's switch kept")
+        PlPut(Plugins.Dir(d) "\fast.ahk", PlHeader("fast", "PlTestPlugin"))
+        h := PluginHost({cfg: c, root: d, builtins: App.BuiltinPlugins(), validate: (r, es) => {ok: true, text: ""}, resolve: (n) => PluginHost.Resolve(n)})
+        h.Boot()
+        AssertEq(h.Entries.Length, 0, "Boot: nothing built in")
+        h.BootExternal()
+        AssertEq(h.Entries.Length, 1, "the plugins\ file listed")
+        AssertEq(h.Entries[1]["builtin"], false, "not a built-in")
+        AssertTrue(!IsObject(h.Find("hunting")), "no hunting entry")
     } finally DirDelete(d, true)
-}
-
-Test_Plugins_HuntingSwitchGatesEverything() {
-    cfg := PlFakeCfg()
-    cfg.Set("Hunting.bossAlert", 1), cfg.Set("Hunting.orbAlert", 1), cfg.Set("Hunting.cursedRune", 1), cfg.Set("Minions.enabled", 1)
-    AssertTrue(HuntingPlugin.BossOn(cfg) && HuntingPlugin.OrbOn(cfg) && HuntingPlugin.RuneOn(cfg) && HuntingPlugin.HuntOn(cfg), "on by default: works as before")
-    AssertTrue(HuntingPlugin.ChatWanted(cfg), "the chat is read for it")
-    cfg.Set("Plugins.hunting", 0)
-    AssertTrue(!HuntingPlugin.BossOn(cfg) && !HuntingPlugin.OrbOn(cfg) && !HuntingPlugin.RuneOn(cfg) && !HuntingPlugin.HuntOn(cfg), "off: nothing")
-    AssertTrue(!HuntingPlugin.ChatWanted(cfg), "no chat read for it")
-    m := MinionsTask({cfg: cfg})
-    AssertEq(m.CanRun(SchedState()), false, "no hunt with the plugin off")
 }
 
 Test_Plugins_UpdaterKeepsThePluginsFolder() {
@@ -346,7 +333,7 @@ Test_Plugins_SecretSettingKeyIsKeptOutOfExports() {
     AssertEq(p, "Plugin.abc.apiKey_secret", "secret path")
     AssertTrue(LogBundle._SecretKey("Plugin.abc", "apiKey_secret"), "a secret to exports and log zips")
     AssertEq(PluginHost.SettingPath(e, Map("key", "speed", "type", "int")), "Plugin.abc.speed", "plain path")
-    AssertEq(PluginHost.SettingPath(Map("id", "hunting", "builtin", true, "section", "Hunting"), Map("key", "x", "type", "int")), "Hunting.x", "built-in: own section")
+    AssertEq(PluginHost.SettingPath(Map("id", "demo", "builtin", true, "section", "Demo"), Map("key", "x", "type", "int")), "Demo.x", "built-in: own section")
 }
 
 ; ---- the Plugins tab ---------------------------------------------------------
@@ -364,29 +351,27 @@ Test_Plugins_TabListsPluginsAndErrors() {
         d := Dashboard(cfg, Map("plugins", () => host))
         AssertTrue(Dashboard.HubOf("Plugins") != Dashboard.HubOf("Quests"), "Plugins has its own hub")
         AssertEq(Dashboard.Hubs[Dashboard.HubOf("Plugins")].name, "Plugins", "the Plugins hub")
-        AssertTrue(!d.TabShown("Hunting") && d.TabShown("Plugins"), "the Limited tab is gone, Plugins is there")
-        AssertEq(Dashboard.TabLabel("Hunting"), "Orb & boss hunting", "the hunting page's name")
+        AssertTrue(d.TabShown("Plugins"), "the Plugins tab is there")
+        AssertEq(Dashboard.PageIndex("Hunting"), 0, "no Halloween hunting page (removed 2026-11-28)")
         d.SelectPage(Dashboard.PageIndex("Plugins"))
         lv := d.Ctrl("pluginList")
-        AssertEq(lv.GetCount(), 3, "one built-in + two files")
-        AssertEq(lv.GetText(1, 1), "Orb & boss hunting", "built-in first")
-        AssertEq(lv.GetText(1, 4), "Is on", "hunting on")
-        row := 0
-        Loop lv.GetCount()
+        AssertEq(lv.GetCount(), 2, "no built-in, two files")
+        row := 0, nice := 0
+        Loop lv.GetCount() {
             if (lv.GetText(A_Index, 1) = "broken.ahk")
                 row := A_Index
+            if (lv.GetText(A_Index, 1) = "Nice")
+                nice := A_Index
+            AssertTrue(lv.GetText(A_Index, 3) != "Built-in", "row " A_Index ": no built-in")
+        }
         AssertTrue(row && InStr(lv.GetText(row, 4), "no Moontide plugin header"), "broken file: an error row")
-        ; Settings of the hunting plugin opens the old Limited page
-        AssertTrue(d.OpenPluginPage("hunting"), "opened")
-        AssertEq(d.ActivePage, "Hunting", "the hunting page")
-        AssertEq(d.PageOf(d.Ctrl("Hunting.bossAlert")), "Hunting", "boss alert on it")
-        ; the hunting switch on the tab
-        d.SelectPage(Dashboard.PageIndex("Plugins"))
-        lv.Modify(1, "Select Focus")
+        ; the file plugin's switch on the tab
+        AssertTrue(nice > 0, "the nice plugin listed")
+        lv.Modify(nice, "Select Focus")
         d._PluginShow()
+        AssertEq(d.Ctrl("pluginOn").Value, 0, "a file plugin starts off")
         d.Ctrl("pluginOn").Flip()
-        AssertEq(cfg.Get("Plugins.hunting", 1), 0, "switched off at once")
-        AssertTrue(!HuntingPlugin.BossOn(cfg), "boss messages off with it")
+        AssertEq(cfg.Get("Plugins.nice", 0), 1, "switched on at once")
         ; an outside plugin's settings page from its manifest
         d.OpenPluginPage("nice")
         AssertEq(d.ActivePage, "Plugin settings", "settings page")

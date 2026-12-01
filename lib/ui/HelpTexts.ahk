@@ -19,9 +19,12 @@ class HelpTexts {
         m := Map()
         add := (k, t) => m[StrLower(k)] := t
         ; fishing / selling
-        add("General.idleMode", "Start only watches biomes, auras, chat and the biome clock, with Discord alerts: no clicks, keys or tasks. No anti-AFK or auto-rejoin either, so Roblox's 20 minute idle kick ends the watch.")
+        add("General.idleMode", "Start only watches biomes, auras and chat, with Discord alerts: no clicks, keys or tasks. No anti-AFK or auto-rejoin either, so Roblox's 20 minute idle kick ends the watch.")
         add("General.fishing", "Fishing is what the macro does whenever no other task is due. Turn it off if you only want hunting, quests or alerts.")
         add("General.sellAll", "On: sells every fish. Off: sells only the fish you ticked in the Fishing Shop.")
+        add("Craft.timer", "On: crafts every few minutes (Every) instead of waiting for the Potion Crafted message: buys at the Fisher shop and visits Stella's cauldron, whichever is on. The first one comes one interval after Start.")
+        add("General.laggyPc", "For slow or laggy PCs: the macro waits twice as long for menus, shops, respawns and rejoins before it reads the screen. Everything is a bit slower, but it gets stuck much less. Walks and fishing keep their timing.")
+        add("General.keepFish", "On: the macro never sells. It keeps fishing and your fish stay in your bag. The walk to the fishing spot still passes the Fisher.")
         add("General.sellEvery", "How many catches before walking to the Fisher to sell. Lower = more trips, never a full bag.")
         add("General.vip", "Tick this if you own the VIP gamepass: the walks to the Fisher are faster and use the VIP routes.")
         add("General.fishingFailsafeSec", "If a cast takes longer than this, the macro gives up on it and casts again.")
@@ -50,16 +53,7 @@ class HelpTexts {
         add("DailyQuests.reroll", "Quests holding one of these words (comma list, e.g. craft, fish) are rerolled with the free rerolls. Buy Reroll (Robux) is never pressed.")
         add("MemoryMatch.enabled", "Plays Memory Match every 12 hours and keeps the best pairs. Needs the memory_match walk recorded.")
         add("Auras.equipFirst", "Swaps auras by searching the name and equipping the first result, without reading it. Faster, but only use it if your aura names are unique.")
-        ; hunting
-        add("Minions.enabled", "Hunts orbs and minions in biomes like Windy, Rainy or Snowy (not NORMAL, not rare ones) and fishes in between. Orbs show up about 40 s into a biome. Works best with Eden.")
-        add("Minions.aura", "The aura worn for fights. Small auras like Eden work best: big ones hide the targets.")
-        add("Minions.boss", "Also fights the GRAVEYARD boss when it spawns.")
-        add("Hunting.bossAlert", "Sends a 'Sinister S. / P. has spawned' card to the webhooks with Boss ticked when the chat names Sinister S. or P., even with hunting off. Join Server button as for biome messages. Pings the webhook's Mention.")
-        add("Hunting.orbAlert", "Sends a '<name> orb has spawned' card (e.g. 'Typhoon orb has spawned') to the webhooks with Boss ticked when the chat says a biome orb spawned. Off by default: orbs come in most biomes.")
-        add("Hunting.cursedRune", "Uses ONE Cursed Rune Fragment (it starts Blood Rain) when Graveyard or Pumpkin Moon starts. No second one until the next Graveyard / Pumpkin Moon night.")
-        add("Minions.normal", "Also hunts in the NORMAL biome, not only in Windy, Rainy, Snowy and the like.")
-        add("Minions.maxSec", "The longest one hunt may take before the macro goes back to fishing.")
-        add("Minions.shiftLock", "Uses Roblox shift lock while fighting (turn on Shift Lock Switch in Roblox settings first).")
+        add("Auras.unequipRolled", "When the game puts on an aura you just rolled, the macro takes it off between tasks, so its effects do not lag the game. Needs the Aura Storage steps calibrated.")
         ; alerts
         add("General.sound", "Plays a sound on this PC when a rare biome starts.")
         add("General.everyonePing", "Pings @everyone on your Discord for the biomes listed below.")

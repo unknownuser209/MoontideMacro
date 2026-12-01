@@ -505,7 +505,7 @@ Test_Dashboard_RouteResetToTheShippedDefault() {
     AssertEq(RouteRecorder.DefaultsPath, root "\data\default_routes.json", "defaults file path")
     defs := Json.Parse(FileRead(RouteRecorder.DefaultsPath, "UTF-8"))
     for name in RouteRecorder.Names {
-        if (name = "obby" || name = "memory_match" || name = "sell_to_fisher" || name = "fisher_to_fishing")
+        if (name = "obby" || name = "sell_to_fisher" || name = "fisher_to_fishing")
             continue                    ; the user records these; no shipped default (the sell walks fall back to vip / nonvip)
         AssertTrue(defs.Has(name) && defs[name]["steps"].Length > 0, name " is recorded in the shipped defaults")
     }
@@ -582,7 +582,7 @@ Test_Hubs_EveryPageOnce() {
         , ["Quests & events", "star", "Quests,Obby & Memory,Biome items"]
         , ["Biomes & Potions", "moon", "Biomes & Potions,Potions"]
         , ["Discord & Clips", "bell", "Webhooks,Clips,Summary,Remote"]
-        , ["Plugins", "puzzle", "Plugins,Hunting,Plugin settings,Plugin page"]
+        , ["Plugins", "puzzle", "Plugins,Plugin settings,Plugin page"]
         , ["Settings", "gear", "Settings,Look,Schedule,Profiles"]
         , ["Help", "info", "Check,Calibrate,Tools,Dev tools,Credits"]]
     AssertEq(Dashboard.Hubs.Length, want.Length, "eight hubs")
@@ -705,7 +705,7 @@ Test_Hubs_TabLabels() {
     AssertEq(Dashboard.TabLabel("Dev tools"), "Dev tools", "Dev tools")
     AssertEq(Dashboard.TabLabel("Run"), "Overview", "Run")
     AssertEq(Dashboard.TabLabel("Settings"), "General", "Settings")
-    AssertEq(Dashboard.TabLabel("Hunting"), "Orb & boss hunting", "Hunting (the Limited tab before)")
+    AssertEq(Dashboard.PageIndex("Hunting"), 0, "no Halloween hunting page (removed 2026-11-28)")
     AssertEq(Dashboard.TabLabel("Look"), "Look", "Look")
     AssertEq(Dashboard.TabLabel("Potions"), "Potions", "Potions")
     AssertEq(Dashboard.TabLabel("Summary"), "Daily summary", "Summary")
@@ -1527,8 +1527,6 @@ Test_ObbyMemory_Page() {
         AssertEq(d.PageOf(d.Ctrl("Obby.intervalMin")), "Obby & Memory", "interval on the page")
         AssertEq(d.PageOf(d.Ctrl("Obby.retries")), "Obby & Memory", "retries on the page")
         AssertEq(d.PageOf(d.Ctrl("MemoryMatch.enabled")), "Obby & Memory", "Memory Match switch on the page")
-        AssertEq(d.PageOf(d.Ctrl("Minions.normal")), "Hunting", "NORMAL hunt switch on Plugins > Orb & boss hunting")
-        AssertEq(d.Ctrl("Minions.normal").Value, 0, "NORMAL not hunted by default")
         AssertEq(d.PageOf(d.Ctrl("Auras.equipFirst")), "Obby & Memory", "equip-first switch on the page")
         AssertEq(d.Ctrl("Auras.equipFirst").Value, 0, "equip first off by default")
         AssertEq(Config.IniDefaults()["Auras"]["equipFirst"], "0", "Auras.equipFirst default 0 in settings.ini")
@@ -1576,41 +1574,10 @@ Test_ObbyMemory_Page() {
     }
 }
 
-; 2026-11-11 (the owner's ask): Minion hunting is still buggy; turning it on
-; warns first, and "Keep off" leaves it off (Memory Match warned too until
-; 2026-11-16: the owner says it is not buggy any more)
-; 2026-11-11: a friend's Equinox hunts failed. A big combat aura asks first
-; (once per name); "Change it" puts the saved aura back
-Test_Dashboard_BigAuraWarns() {
-    dir := UiDashTmp()
-    d := ""
-    try {
-        cfg := Config.Load(dir)
-        d := Dashboard(cfg, Map())
-        e := d.Ctrl("Minions.aura")
-        asked := []
-        d._confirmBig := (title, text) => (asked.Push(text), false)
-        e.Value := "Eden"
-        d._BigAuraCheck(e)
-        AssertEq(asked.Length, 0, "Eden: no warning")
-        e.Value := "Equinox"
-        d._BigAuraCheck(e)
-        AssertEq(asked.Length, 1, "Equinox: warned")
-        AssertTrue(InStr(asked[1], "fail much more often"), "says it fails more")
-        AssertEq(e.Value, "Eden", "Change it: the saved aura back")
-        d._confirmBig := (title, text) => (asked.Push(text), true)
-        e.Value := "Luminosity"
-        d._BigAuraCheck(e)
-        AssertEq(e.Value, "Luminosity", "Use it: kept")
-        d._BigAuraCheck(e)
-        AssertEq(asked.Length, 2, "asked once per name")
-        AssertTrue(MinionsTask.IsBig("", "Equinox : You Are An Idiot"), "the event Equinox too")
-    } finally {
-        UiDashClose(d)
-        try DirDelete(dir, true)
-    }
-}
-
+; 2026-11-11 (the owner's ask): a part still known to be buggy warns
+; before its switch goes on, and "Keep off" leaves it off (the Halloween
+; hunt's switch until 2026-11-28; Memory Match until 2026-11-16: the owner
+; says it is not buggy any more). Here on the obby switch, warned by hand.
 Test_Dashboard_BuggyPartsWarnBeforeTheyGoOn() {
     dir := UiDashTmp()
     d := ""
@@ -1619,9 +1586,10 @@ Test_Dashboard_BuggyPartsWarnBeforeTheyGoOn() {
         d := Dashboard(cfg, Map())
         sw := ""
         for b in d._binds
-            if (b.key = "Minions.enabled")
+            if (b.key = "Obby.enabled")
                 sw := b.ctrl
-        AssertTrue(IsObject(sw), "the minions switch")
+        AssertTrue(IsObject(sw), "the obby switch")
+        d._WarnOn(sw, "The obby is buggy", "test")
         asked := []
         d._confirmBuggy := (title, text) => (asked.Push(title), false)
         sw.Value := 0
@@ -1770,10 +1738,9 @@ Test_Dashboard_V16Pages() {
         AssertEq(d.Ctrl("stats:run:reelRate").Text, "-", "no tries yet")
         AssertEq(d.Ctrl("stats:run:uptimeText").Text, "0m", "no uptime yet")
         AssertEq(d.Ctrl("stats:history").GetCount(), 1, "one history row")
-        ; Hunting: the hunting plugin's page (Plugins tab)
-        AssertEq(d.PageOf(d.Ctrl("Minions.enabled")), "Hunting", "hunting switch on Hunting")
-        d.Ctrl("Minions.maxSec").Value := "30"
-        AssertEq(d.SavePage("Hunting"), false, "30 s refused")
+        ; no Halloween hunting page or fields left (removed 2026-11-28)
+        for k in ["Minions.enabled", "Minions.aura", "Minions.maxSec", "Hunting.bossAlert", "Hunting.orbAlert", "Hunting.cursedRune"]
+            AssertTrue(!d._ids.Has(k), k ": no field")
     } finally {
         UiDashClose(d)
         try DirDelete(dir, true)
@@ -2516,22 +2483,23 @@ UiLookNoOverlap(d, what) {
     }
 }
 
-; Home > Stats: the second panel switches between this run and all time
-; the hunt rows (orbs, minions, hunts, deaths) in all three views, every row
-; inside its panel and clear of the next, the 7-day list below them
-Test_Dashboard_StatsHuntRows() {
+; Home > Stats: the second panel switches between this run and all time;
+; every row inside its panel and clear of the next, the 7-day list below
+; them (the Halloween hunt rows went 2026-11-28)
+Test_Dashboard_StatsRowsFit() {
     dir := UiDashTmp()
     d := ""
     try {
         d := Dashboard(Config.Load(dir))
         d.SelectPage(UiDashPageIdx("Stats"))
-        d.SetStatsPage(Map("huntOrbs", 2, "huntMinions", 9), Map("hunts", 3, "huntDeaths", 1), "", Map("huntOrbs", 40), "20261101")
-        AssertEq(d.Ctrl("stats:day:huntOrbs").Text, "2", "orbs today")
-        AssertEq(d.Ctrl("stats:day:huntMinions").Text, "9", "minions today")
-        AssertEq(d.Ctrl("stats:run:hunts").Text, "3", "hunts this run")
-        AssertEq(d.Ctrl("stats:run:huntDeaths").Text, "1", "deaths this run")
+        d.SetStatsPage(Map("fishCaught", 2, "sells", 9), Map("rejoins", 3), "", Map("fishCaught", 40), "20261101")
+        AssertEq(d.Ctrl("stats:day:fishCaught").Text, "2", "fish today")
+        AssertEq(d.Ctrl("stats:day:sells").Text, "9", "sells today")
+        AssertEq(d.Ctrl("stats:run:rejoins").Text, "3", "rejoins this run")
         d.Ctrl("statsView")["All time"].Flip()
-        AssertEq(d.Ctrl("stats:run:huntOrbs").Text, "40", "orbs all time")
+        AssertEq(d.Ctrl("stats:run:fishCaught").Text, "40", "fish all time")
+        for r in Dashboard.StatRows
+            AssertTrue(!InStr(r[1], "hunt"), "no hunt row: " r[1])
         hist := UiDashPos(d.Ctrl("stats:history"))
         for col in ["day", "run"] {
             prev := ""

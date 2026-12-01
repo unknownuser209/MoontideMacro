@@ -975,31 +975,16 @@ Test_BiomeItems_BlacklistWaitsForTheNextBiome() {
     AssertEq(BiomeItemsTask.Blacklist(BiCfg()).Count, 0, "empty by default")
 }
 
-; Limited: ONE Cursed Rune Fragment per GRAVEYARD / PUMPKIN MOON night
-Test_BiomeItems_OneCursedRunePerNight() {
-    m := BiMake(Map("BiomeItems.enabled", 0, "Hunting.cursedRune", 1), ["Cursed Rune Fragment"], ["Starts Blood Rain for 10 minutes. Consumed on use."])
-    AssertEq(m.t.CanRun(BiState("NORMAL")), false, "not in a normal biome")
-    AssertEq(m.t.CanRun(BiState("GRAVEYARD")), true, "GRAVEYARD: due, biome items off")
-    AssertEq(m.t.Run(SchedCtx()), 1, "used")
-    AssertEq(m.io.Typed(), "Cursed Rune Fragment", "searched by name")
-    AssertTrue(m.io.Moved(40, 40), "Use clicked")
-    AssertEq(m.wh.Count("biome"), 1, "reported")
-    AssertEq(m.t.CanRun(BiState("BLOOD RAIN")), false, "Blood Rain: nothing")
-    AssertEq(m.t.CanRun(BiState("GRAVEYARD")), false, "GRAVEYARD again after Blood Rain: no second one")
-    AssertEq(m.t.CanRun(BiState("PUMPKIN MOON")), false, "the same night")
-    t2 := BiomeItemsTask(m.deps)
-    AssertEq(t2.CanRun(BiState("GRAVEYARD")), false, "a restart keeps it spent")
-    m.t.CanRun(BiState("NORMAL"))
-    AssertEq(m.t.CanRun(BiState("PUMPKIN MOON")), true, "after a normal biome: the next night may use one")
-    off := BiMake(Map("Hunting.cursedRune", 0), ["Cursed Rune Fragment"], ["x"])
-    AssertEq(off.t.CanRun(BiState("GRAVEYARD")), false, "off by default")
-}
-
-; the rune does not start the 20 min server cooldown of the biome items
-Test_BiomeItems_RuneLeavesTheServerCooldown() {
-    m := BiMake(Map("Hunting.cursedRune", 1, "BiomeItems.strangeController", 1), ["Cursed Rune Fragment"], ["Starts Blood Rain."])
-    m.t.CanRun(BiState("GRAVEYARD"))
-    AssertEq(m.t.Run(SchedCtx()), 1, "rune used")
-    m.ocr.tiles := ["Strange Controller"]
-    AssertEq(m.t.CanRun(BiState("WINDY")), true, "a normal biome right after: the Controller may go")
+; 2026-11-28: the Halloween Cursed Rune Fragment use is gone: an old
+; settings.ini with Hunting.cursedRune on uses nothing in GRAVEYARD / PUMPKIN
+; MOON (event biomes: no biome item either), and only the three biome items
+; are ever looked for
+Test_BiomeItems_NoCursedRuneAnyMore() {
+    m := BiMake(Map("BiomeItems.enabled", 1, "BiomeItems.strangeController", 1, "Hunting.cursedRune", 1), ["Cursed Rune Fragment"], ["Starts Blood Rain."])
+    for b in ["GRAVEYARD", "PUMPKIN MOON", "BLOOD RAIN"]
+        AssertEq(m.t.CanRun(BiState(b)), false, b ": nothing used")
+    AssertEq(m.io.Typed(), "", "nothing searched")
+    for it in BiomeItemsTask.Items
+        AssertTrue(!InStr(it.name, "Cursed"), "no rune item: " it.name)
+    AssertTrue(!BiomeItemsTask.HasOwnProp("Rune"), "no rune entry")
 }

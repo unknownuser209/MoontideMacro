@@ -9,8 +9,6 @@
 ;   cw := ChatWatch(deps)      deps as TaskEnv (cfg, log, io, cal, ocr, now,
 ;                              webhook) plus:
 ;                                onFound  callable onFound(name) per new hit
-;                                onBoss   callable onBoss("s" | "p") per boss line
-;                                onOrb    callable onOrb(name) per orb line
 ;   cw.Check()  -> Array of newly detected merchant names ("Mari"/"Jester")
 ;                  Call it as often as you like (e.g. every scheduler tick):
 ;                  it only reads the chat every merchant.chatPollSec seconds
@@ -33,7 +31,7 @@
 ;                  the window. Measured on the injected clock. (Live
 ;                  2026-11-10: the chat is not read during long tasks, so
 ;                  one old "Mari has arrived" line that never left the chat
-;                  was re-reported after every hunt: 3 empty visits in 8 min.)
+;                  was re-reported after every long task: 3 empty visits in 8 min.)
 ;                  And one report per merchant per ReportGapSec (15 min):
 ;                  an old line that misses a few OCR reads came back as an
 ;                  arrival every ~5 min (live 2026-11-24 15:06, 15:11 after a
@@ -54,15 +52,6 @@ class ChatWatch {
     __New(deps := "") {
         this._env := TaskEnv(deps)
         this._onFound := TaskEnv.Dep(deps, "onFound", "")
-        this._onBoss := TaskEnv.Dep(deps, "onBoss", "")      ; onBoss("s" | "p")
-        this._onOrb := TaskEnv.Dep(deps, "onOrb", "")        ; onOrb("Typhoon")
-        this._bossAt := Map()        ; "s" / "p" -> ms of the last report (or of the start)
-        this._bossLines := Map()     ; "s" / "p" -> boss lines the chat has shown (_CheckBoss)
-        this._bossLinesAt := Map()   ; ... ms they were last read
-        this._bossLow := Map()       ; ... reads in a row with fewer
-        this._orbSeen := Map()       ; orb name -> ms of its last sighting
-        this._orbAbsent := Map()     ; orb name -> reads in a row without it since
-        this._bossPrimed := false    ; the first read only notes lines already in the chat
         this._lastPoll := ""
         this._hoverAt := ""          ; HoverAhead: ms the mouse went over the chat ("" = not hovered ahead)
         this._hoverPt := ""
@@ -82,95 +71,12 @@ class ChatWatch {
             this.Rebase()
     }
 
-    ; BOSSES (Halloween 2026): "Sinister S." (GRAVEYARD) and "Sinister P."
-    ; spawn in the server; the user saw one with hunting off and got no
-    ; message (2026-11-15). Any chat line naming one counts (the game font
-    ; draws i like l / 1). NOT SEEN YET: the exact wording of the game's line.
-    ; The aura "Sinister" in a roll line ("... found Sinister, chance ...")
-    ; has no S / P right after it: no match.
-    static BossRe := "i)\bs[i1l!|]n[i1l!|]st[e3]r\s*[.,:]?\s*([sp]|5(?=\s*\.))(?![a-z0-9])"
-    static BossGapSec := 900          ; one report per boss per 15 min
-
-    ; -> Map "s" / "p" -> how many lines of the OCR text name that boss
-    static CountBoss(text) {
-        n := Map()
-        for line in StrSplit(String(text), "`n", "`r") {
-            seen := Map()
-            pos := 1
-            while (pos := RegExMatch(line, ChatWatch.BossRe, &m, pos)) {
-                b := (StrLower(m[1]) = "p") ? "p" : "s"
-                if !seen.Has(b)
-                    seen[b] := true, n[b] := n.Get(b, 0) + 1
-                pos += m.Len
-            }
-        }
-        return n
-    }
-
-    ; -> Array of "s" / "p", one per boss named in the OCR text
-    static DetectBoss(text) {
-        found := []
-        seen := Map()
-        pos := 1
-        while (pos := RegExMatch(String(text), ChatWatch.BossRe, &m, pos)) {
-            b := (StrLower(m[1]) = "p") ? "p" : "s"
-            if !seen.Has(b)
-                seen[b] := true, found.Push(b)
-            pos += m.Len
-        }
-        return found
-    }
-
-    ; ORBS (2026-11-22, a tester: "Typhoon orb has spawned"): the Biome Orb
-    ; of a weather biome, named in the chat. NOT SEEN YET: the game's line
-    ; (no clip, wiki or guide quotes it). Guessed: "<Name> Orb" on one line
-    ; with a spawn word after it (spawned / appeared / arrived / emerged),
-    ; e.g. "A Typhoon Orb has spawned!". The game font reads o as 0 and a as
-    ; o. A player typing "typhoon orb spawned" matches too (as for the
-    ; bosses). Names known: Typhoon (the tester), Flame (HELL), Raincloud
-    ; (RAINY); any other word before "Orb" is kept as read.
-    static OrbRe := "i)\b([a-z][a-z0-9]{2,15})\s+[o0]rbs?\b[^\r\n]{0,40}?\b(?:sp[a@o]wn|[a@o]pp[e3][a@o]r|[a@o]rr[i1l!|]v|[e3]m[e3]rg)"
-    static OrbKnown := [["Typhoon", "i)^typh[o0a][o0a]n$"], ["Flame", "i)^f[l1i|][a@o]m[e3]$"], ["Raincloud", "i)^r[a@o][i1l!|]ncl[o0a]ud$"]]
-    ; a word before "orb" that names no orb ("the orb has spawned")
-    static OrbNot := "i)^(?:the|biome|new|this|that|one|rare|another|any|some|your|our|their|his|her|its|and)$"
-    static OrbGapSec := 120           ; gone from the chat this long (and AbsentReads reads) before the same orb again
-
-    ; -> Array of orb names ("Typhoon", ...), one per orb named in the OCR text
-    static DetectOrb(text) {
-        found := []
-        seen := Map()
-        for line in StrSplit(String(text), "`n", "`r") {
-            pos := 1
-            while (pos := RegExMatch(line, ChatWatch.OrbRe, &m, pos)) {
-                pos += m.Len
-                name := ChatWatch.OrbName(m[1])
-                if (name != "" && !seen.Has(name))
-                    seen[name] := true, found.Push(name)
-            }
-        }
-        return found
-    }
-
-    ; the word read before "orb" -> its name ("typhaon" -> "Typhoon"), "" = no orb's
-    static OrbName(word) {
-        word := String(word)
-        if RegExMatch(word, ChatWatch.OrbNot)
-            return "Biome"
-        for k in ChatWatch.OrbKnown
-            if RegExMatch(word, k[2])
-                return k[1]
-        if !RegExMatch(word, "i)^[a-z][a-z0-9]*$")
-            return ""
-        return StrUpper(SubStr(word, 1, 1)) StrLower(SubStr(word, 2))
-    }
-
     static Names := ["Mari", "Jester"]
     Rebase() {
         now := this._env.Now()
         for name in ChatWatch.Names
             this._seen[name] := now, this._absent[name] := 0
         this._noted := Map()
-        this._bossPrimed := false
     }
 
     static Detect(text) {
@@ -262,10 +168,6 @@ class ChatWatch {
         if (text == "")
             return []                           ; unknown: no action
 
-        first := !this._bossPrimed
-        this._bossPrimed := true
-        this._CheckBoss(text, now, first)
-        this._CheckOrb(text, now, first)
         hits := []
         names := ChatWatch.Detect(text)
         here := Map()
@@ -302,75 +204,5 @@ class ChatWatch {
                 (this._onFound)(name)
         }
         return hits
-    }
-
-    ; A boss named in the chat -> onBoss, once per boss per BossGapSec. With
-    ; startOld, a line already there at the first read is only noted (an old
-    ; spawn is not announced at every start).
-    ; A spawn is a NEW line: more lines naming the boss than the chat has
-    ; shown. The line of an old spawn stays in a quiet chat for hours, and
-    ; with only the 15 min gap it was announced again, the boss dead and its
-    ; biome over (live 2026-11-23 00:33:39 Sinister S. in HELL, 11-24
-    ; 07:57:39 and 10:37:21 Sinister P. in SNOWY / RAINY). The lines shown
-    ; drop to fewer only after AbsentReads reads and BossGapSec without them
-    ; (an OCR miss now and then is no absence).
-    _CheckBoss(text, now, first) {
-        env := this._env
-        counts := ChatWatch.CountBoss(text)
-        bosses := []
-        for b in ["s", "p"] {
-            c := counts.Get(b, 0), had := this._bossLines.Get(b, 0)
-            if (c > had) {
-                this._bossLines[b] := c, this._bossLinesAt[b] := now, this._bossLow[b] := 0
-                bosses.Push(b)
-            } else if (c = had) {
-                this._bossLinesAt[b] := now, this._bossLow[b] := 0
-            } else {
-                this._bossLow[b] := this._bossLow.Get(b, 0) + 1
-                if (this._bossLow[b] >= ChatWatch.AbsentReads && now - this._bossLinesAt.Get(b, 0) >= ChatWatch.BossGapSec * 1000)
-                    this._bossLines[b] := c, this._bossLinesAt[b] := now, this._bossLow[b] := 0
-            }
-        }
-        for b in bosses {
-            if (this._bossAt.Has(b) && now - this._bossAt[b] < ChatWatch.BossGapSec * 1000)
-                continue
-            this._bossAt[b] := now
-            if (first && this._startOld) {
-                env.Log("chat: a Sinister " StrUpper(b) ". line was already in the chat at the start: not announced")
-                continue
-            }
-            env.Log("chat: Sinister " StrUpper(b) ". spawned (read in the chat)")
-            if IsObject(this._onBoss)
-                try (this._onBoss)(b)
-        }
-    }
-
-    ; An orb named in the chat -> onOrb, with the merchants' sliding dedupe
-    ; (2026-11-22): orbs come every few biomes and their line stays in the
-    ; chat, so a fixed gap would re-send a line still there. The same orb
-    ; again only after it was gone OrbGapSec and AbsentReads reads.
-    _CheckOrb(text, now, first) {
-        env := this._env
-        orbs := ChatWatch.DetectOrb(text)
-        here := Map()
-        for name in orbs
-            here[name] := true
-        for name, _ in this._orbSeen
-            if !here.Has(name)
-                this._orbAbsent[name] := (this._orbAbsent.Has(name) ? this._orbAbsent[name] : 0) + 1
-        for name in orbs {
-            suppressed := this._orbSeen.Has(name) && (now - this._orbSeen[name] < ChatWatch.OrbGapSec * 1000
-                || (this._orbAbsent.Has(name) ? this._orbAbsent[name] : 0) < ChatWatch.AbsentReads)
-            this._orbSeen[name] := now, this._orbAbsent[name] := 0
-            if suppressed
-                continue
-            if (first && this._startOld) {
-                env.Log("chat: a " name " orb line was already in the chat at the start: not announced")
-                continue
-            }
-            env.Log("chat: " name " orb spawned (read in the chat)")
-            if IsObject(this._onOrb)
-                try (this._onOrb)(name)
-        }
     }
 }

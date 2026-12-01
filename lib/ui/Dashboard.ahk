@@ -194,10 +194,10 @@ class Dashboard {
     static H := 680
     ; Internal page names (SavePage / tests); the user sees TabLabel(name).
     static Pages := ["Run", "Fishing", "Craft", "Quests", "Merchants", "Biomes & Potions", "Biome items", "Obby & Memory", "Webhooks", "Calibrate", "Settings", "Tools", "Limbo", "Clips", "Dev tools"
-        , "Stats", "Hunting", "Summary", "Remote", "Check", "Schedule", "Credits", "Log", "Profiles", "Potions", "Look"
+        , "Stats", "Summary", "Remote", "Check", "Schedule", "Credits", "Log", "Profiles", "Potions", "Look"
         , "Plugins", "Plugin settings", "Plugin page"]
     static Builders := ["_PageRun", "_PageFishing", "_PageCraft", "_PageQuests", "_PageMerchants", "_PageBiomes", "_PageBiomeItems", "_PageObbyMemory", "_PageWebhooks", "_PageCalibrate", "_PageSettings", "_PageTools", "_PageLimbo", "_PageClips", "_PageDevTools"
-        , "_PageStats", "_PageHunting", "_PageSummary", "_PageRemote", "_PageCheck", "_PageSchedule", "_PageCredits", "_PageLog", "_PageProfiles", "_PagePotions", "_PageLook"
+        , "_PageStats", "_PageSummary", "_PageRemote", "_PageCheck", "_PageSchedule", "_PageCredits", "_PageLog", "_PageProfiles", "_PagePotions", "_PageLook"
         , "_PagePlugins", "_PagePluginSettings", "_PagePluginPage"]
     static Subtitles := [
         "Status at a glance. F1 start  " Chr(0xB7) "  F2 pause / resume  " Chr(0xB7) "  F3 stop",
@@ -216,7 +216,6 @@ class Dashboard {
         "Clips of rare biomes and rare auras.",
         "Send fake events through the running macro (dry run only).",
         "Today, this run and the last 7 days.",
-        "Orb & boss hunting, a built-in plugin (the Limited tab before).",
         "One Discord message a day with what the macro did.",
         "Control the macro from Discord with your own bot.",
         "Check what the macro can see on your PC, and make a log zip for support.",
@@ -238,23 +237,22 @@ class Dashboard {
         {name: "Quests & events", icon: "star", pages: ["Quests", "Obby & Memory", "Biome items"]},
         {name: "Biomes & Potions", icon: "moon", pages: ["Biomes & Potions", "Potions"]},
         {name: "Discord & Clips", icon: "bell", pages: ["Webhooks", "Clips", "Summary", "Remote"]},
-        {name: "Plugins", icon: "puzzle", pages: ["Plugins", "Hunting", "Plugin settings", "Plugin page"]},
+        {name: "Plugins", icon: "puzzle", pages: ["Plugins", "Plugin settings", "Plugin page"]},
         {name: "Settings", icon: "gear", pages: ["Settings", "Look", "Schedule", "Profiles"]},
         {name: "Help", icon: "info", pages: ["Check", "Calibrate", "Tools", "Dev tools", "Credits"]}
     ]
     static TabLabels := Map("Run", "Overview", "Craft", "Crafting", "Biomes & Potions", "Biomes", "Webhooks", "Discord", "Tools", "Routes"
-        , "Summary", "Daily summary", "Check", "Check & help", "Settings", "General", "Hunting", "Orb & boss hunting")
+        , "Summary", "Daily summary", "Check", "Check & help", "Settings", "General")
     ; Plugin pages: opened from the Plugins tab (Settings), no tab of their
     ; own (the Plugins tab stays lit), found by search like any page
-    static SubPages := Map("Hunting", "Plugins", "Plugin settings", "Plugins", "Plugin page", "Plugins")
+    static SubPages := Map("Plugin settings", "Plugins", "Plugin page", "Plugins")
     static MaxHooks := 8
-    static Events := ["biome", "rare", "merchant", "quests", "craft", "errors", "startstop", "potions", "clips", "obby", "memorymatch", "sinister"]
-    static EventCaps := ["Biome", "Rare", "Merchant", "Quests", "Craft", "Errors", "Stop", "Potions", "Clips", "Obby", "Memory", "Boss"]
+    static Events := ["biome", "rare", "merchant", "quests", "craft", "errors", "startstop", "potions", "clips", "obby", "memorymatch"]
+    static EventCaps := ["Biome", "Rare", "Merchant", "Quests", "Craft", "Errors", "Stop", "Potions", "Clips", "Obby", "Memory"]
     ; one column per event: 12 x 28 px end before the Test button (x 920);
     ; at 38 px the obby / memorymatch boxes (added later, without captions)
     ; sat on top of Test and X and took their clicks (review 2026-10-27).
-    ; "Boss" = sinister: the bosses' messages (MinionsTask, the chat) and,
-    ; since 2026-11-22, the orbs' from the chat (Hunting.orbAlert)
+    ; (A 12th, "Boss", the Halloween boss / orb messages, went 2026-11-28.)
     ; Captions (translated, 2026-11-19): two rows, odd columns above, even
     ; below, each EventCapW wide and centred on its column, so neighbours in
     ; a row are two columns apart and never touch (28 px captions ran into
@@ -269,7 +267,7 @@ class Dashboard {
     static HeadRows := [172, 187]          ; y of the upper / lower caption row (14 px each)
     static EventPitch := 28
     static EventBoxDx := 6
-    static LogPage := 23
+    static LogPage := 22                  ; Pages index of "Log" (23 until the Hunting page went, 2026-11-28)
     ; animation look
     static PulseDark := "B5772A"       ; darker gold the Running pill pulses to
     static StarC := "F7F1E8"
@@ -380,7 +378,6 @@ class Dashboard {
             , "Turn off", "Keep dry run")
         ; a switch for a part still known to be buggy: a warning before it goes on
         this._confirmBuggy := (title, text) => Theme.Confirm(this._gui, title, text, "Turn on", "Keep off")
-        this._confirmBig := (title, text) => Theme.Confirm(this._gui, title, text, "Use it", "Change it")
         ; Settings > Profiles: apply a profile (yes / no), the file to import ("" = cancel)
         this._confirmProfile := (title, text) => Theme.Confirm(this._gui, title, text, "Apply", "Cancel")
         this._pickImport := () => this._PickIni()
@@ -389,7 +386,6 @@ class Dashboard {
         this._pickBackup := () => this._PickBackupFile()
         this._confirmBackup := (title, text) => Theme.Confirm(this._gui, title, text, "Import", "Cancel")
         this._reveal := (path) => Run('explorer.exe /select,"' path '"')
-        this._bigWarned := ""
         this._scaleNote := ""
         this._side := Dashboard.NormSide(Theme.Sidebar)
         this._sh := Dashboard.PageShift(this._side)
@@ -2109,22 +2105,6 @@ class Dashboard {
         return c
     }
 
-    ; A big combat aura (Minions.bigAuras, default Equinox, Luminosity) blocks
-    ; the view: asked once per name typed. "Change it" puts the saved aura
-    ; back (Eden when that one is big too).
-    ; (MinionsTask.IsBig, like MemoryMatchTask above: the App loads every task)
-    _BigAuraCheck(ctl) {
-        v := Trim(ctl.Value)
-        if (v = "" || v = this._bigWarned || !MinionsTask.IsBig(this.cfg, v))
-            return
-        this._bigWarned := v
-        if (this._confirmBig.Call("Big auras fail more", v " is a big aura: it covers the view, so hunts miss targets and fail much more often. "
-            . "The camera zooms all the way out for it. Smaller auras (like Eden) work best.") = true)
-            return
-        was := Trim(this.cfg.Get("Minions.aura", "Eden"))
-        ctl.Value := (was = "" || MinionsTask.IsBig(this.cfg, was)) ? "Eden" : was
-    }
-
     ; A field's label (lw - 8 wide) and, when HelpTexts has the key, a "?"
     ; right after the text, from the translated text's real width (idea 4,
     ; 2026-11-13). A label too long for both (a translation) gets a smaller
@@ -2361,7 +2341,7 @@ class Dashboard {
         for b in this._binds                    ; saved: not an unsaved edit
             if (b.ctrl == chk)
                 b.loaded := String(chk.Value)
-        this.Log(v ? "Idle mode ON (from the next Start): only biomes, auras, chat and the biome clock are read; no clicks or keys"
+        this.Log(v ? "Idle mode ON (from the next Start): only biomes, auras and chat are read; no clicks or keys"
             : "Idle mode OFF (from the next Start): tasks run as usual")
     }
 
@@ -2463,13 +2443,14 @@ class Dashboard {
 
     _PageFishing(p) {
         g := this._gui
-        this._Panel(204, 152, 396, 116, "Selling")
+        this._Panel(204, 152, 396, 146, "Selling")
         this._IntField(220, 186, "Sell every", "General.sellEvery", 15, "loops", 170, 1)
-        this._BoolField(220, 228, "Sell all fish (otherwise selected only)", "General.sellAll", 1)
-        this._Panel(204, 284, 396, 120, "Failsafes")
+        this._BoolField(220, 226, "Sell all fish (otherwise selected only)", "General.sellAll", 1)
+        this._BoolField(220, 258, "Keep the fish (never sell)", "General.keepFish", 0)
+        this._Panel(204, 314, 396, 120, "Failsafes")
         ; 0 made every cast give up at once and walk to the shop (review)
-        this._IntField(220, 318, "Fishing failsafe", "General.fishingFailsafeSec", 31, "seconds", , 5)
-        this._IntField(220, 356, "Pathing failsafe", "General.pathingFailsafeSec", 61, "seconds", , 10)
+        this._IntField(220, 348, "Fishing failsafe", "General.fishingFailsafeSec", 31, "seconds", , 5)
+        this._IntField(220, 386, "Pathing failsafe", "General.pathingFailsafeSec", 61, "seconds", , 10)
         ; Advanced mode / threshold left the page (2026-11-26): they only feed the
         ; legacy FishSol reel (General.legacyReel, no switch), so they did nothing.
         this._Panel(616, 152, 396, 120, "Fishing", "Click spots, colours and timings come from data\coords.json (2560x1440). "
@@ -2484,7 +2465,7 @@ class Dashboard {
     _PageLimbo(p) {
         g := this._gui
         this._Panel(204, 152, 808, 128, "Limbo (Eden)", "On: every other task stops (fishing, selling, crafting, quests, Daily Quests, merchants, "
-            . "biome items, the obby, Memory Match and hunting), and so do the anti ghost server rejoin and the stuck reset. Biome webhooks, "
+            . "biome items, the obby and Memory Match), and so do the anti ghost server rejoin and the stuck reset. Biome webhooks, "
             . "clips and rare-biome potions stay on (used back on Sol's Island). Uses your Portable Crack, turns the camera top-down, walks limbo_eden (Help > Routes), "
             . "presses E by Eden's spot and clicks Contract with it (needs a Void Heart and the Darklight Core, Orb and Shard). "
             . "A rare biome: back to Sol's Island (rejoin), into Limbo again after it. When the crack cannot be used, the other tasks run until "
@@ -2501,10 +2482,13 @@ class Dashboard {
     ; Shop rows and recipes come from lib\GameLists.ahk (what the game sells / crafts).
     _PageCraft(p) {
         g := this._gui
-        this._Panel(204, 152, 396, 100, "Auto-craft")
+        this._Panel(204, 152, 396, 166, "Auto-craft")
         this._BoolField(220, 186, "Fish shop", "Craft.enabled", 1)
         this._BoolField(220, 216, "Stella cauldron step", "Craft.cauldron", 0)
-        this._Panel(616, 152, 396, 100, "Stella's cauldron recipe")
+        ; on a timer instead of the crafted notification (users asked, 2026-11-29)
+        this._BoolField(220, 246, "Craft on a timer", "Craft.timer", 0)
+        this._IntField(220, 276, "Every", "Craft.timerMin", 10, "min", 170, 1, 1440)   ; CraftTask._TimerMs: 1..1440
+        this._Panel(616, 152, 396, 166, "Stella's cauldron recipe")
         items := [I18n.T("(none)")]           ; row 1 = no recipe (saved as "")
         for n in GameLists.Recipes
             items.Push(n)
@@ -2514,13 +2498,13 @@ class Dashboard {
         Theme.Label(g, "x632 y218 w364 h20", "Typed into the cauldron search, first result is used.", "muted")
 
         names := GameLists.Shop
-        this._Panel(204, 268, 808, 348, "Buy at the Fisher shop"
-            , "Bought only after a 'Potion Crafted' notification: one buy per notification.")
+        this._Panel(204, 334, 808, 282, "Buy at the Fisher shop"
+            , "Bought after a 'Potion Crafted' notification (one buy per notification), or on the timer when Craft on a timer is on.")
         this._craftRows := []
         Loop Min(names.Length, 16) {
             i := A_Index
             col := (i - 1) // 8, row := Mod(i - 1, 8)
-            x := 220 + col * 412, y := 298 + row * 38
+            x := 220 + col * 412, y := 364 + row * 31
             chk := Theme.Check(g, x, y + 4, names[i], 0, ObjBindMethod(this, "_MarkDirty", p), "pill", 200)
             qty := Theme.Edit(g, x + 262, y, 56, 28, "1", "Number")
             qty.OnEvent("Change", ObjBindMethod(this, "_MarkDirty", p))
@@ -3759,6 +3743,10 @@ class Dashboard {
 
         this._Panel(616, 448, 396, 80, "Hotkeys")
         this._hkText := Theme.Label(g, "x632 y474 w364 h44", "", "body")
+
+        ; lib\Lag.ahk (2026-11-29: users with slow PCs said it got stuck)
+        this._Panel(616, 544, 396, 68, "Slow PC")
+        this._BoolField(632, 576, "Laggy PC mode (waits longer)", "General.laggyPc", 0)
         p.load := ObjBindMethod(this, "_SettingsLoad")
         p.save := ObjBindMethod(this, "_SettingsSave")
         p.validate := ObjBindMethod(this, "_SettingsCheck")
@@ -5939,11 +5927,14 @@ class Dashboard {
         this._ids["memoryLayoutNote"] := Theme.Label(g, "x632 y224 w364 h40", "", "muted")
         this._ids["memoryNote"] := Theme.Label(g, "x632 y272 w364 h20", "", "muted")
         this._ids["memoryReset"] := Theme.Button(g, "x632 y300 w150 h28", "Reset timer", (*) => this.ResetMemoryTimer())
-        ; every aura swap (the obby's Sailor, the combat aura, putting yours back)
+        ; every aura swap (the obby's Sailor, putting yours back)
         this._Panel(204, 388, 808, 100, "Aura swaps")
         this._BoolField(220, 422, "Equip the first search result", "Auras.equipFirst", 0, , "Equip the first search result (no name reading): use this if aura swaps fail at your resolution. "
-            . "Make sure the search finds only the aura you want. Used for every aura swap: Sailor for the obby, the combat aura, and putting your aura back.")
-        Theme.Label(this._gui, "x220 y454 w776 h20", "For aura swaps that fail at your resolution (the obby and the hunting plugin too).", "muted")
+            . "Make sure the search finds only the aura you want. Used for every aura swap: Sailor for the obby, and putting your aura back.")
+        Theme.Label(this._gui, "x220 y454 w776 h20", "For aura swaps that fail at your resolution (the obby's Sailor).", "muted")
+        ; a rolled aura the game puts on by itself (2026-11-29: its effects lag)
+        this._BoolField(632, 422, "Take off rolled auras (less lag)", "Auras.unequipRolled", 0, 364
+            , "When the game puts on an aura you just rolled, the macro takes it off between tasks, so its effects do not lag the game. Needs the Aura Storage steps calibrated.")
         p.load := ObjBindMethod(this, "_ObbyMemoryLoad")
         p.validate := ObjBindMethod(this, "_ObbyMemoryCheck")
         this._SaveBar(p)
@@ -5996,7 +5987,6 @@ class Dashboard {
     static StatRows := [["fishCaught", "Fish caught"], ["fishFailed", "Fish missed"], ["reelRate", "Reel success"]
         , ["fishPerHour", "Fish per hour"], ["sells", "Sell trips"], ["biomes", "Biomes seen"], ["rareBiomes", "Rare biomes"]
         , ["rareAuras", "Rare auras"], ["rejoins", "Rejoins"]
-        , ["hunts", "Hunts"], ["huntOrbs", "Orbs killed"], ["huntMinions", "Minions killed"], ["huntDeaths", "Hunt deaths"]   ; MinionsTask._CountHunt
         , ["uptimeText", "Uptime"]]
     ; the Check & help summary, by which counts are 1 (I18n.F with ok, warnings, problems)
     static CheckCounts := ["{1} ok, {2} warnings, {3} problems", "{1} ok, {2} warning, {3} problems"
@@ -6328,52 +6318,6 @@ class Dashboard {
         h := UiLogic.UInt(this.Ctrl("Schedule.maxHours").Value, 0)
         if (h > 48)
             return "schedule: stop after 0 to 48 hours"
-        return ""
-    }
-
-    ; ---- page: Hunting (the "Orb & boss hunting" plugin's page) -----------------
-
-    ; Halloween minion / orb hunting, the built-in plugin HuntingPlugin
-    ; (lib\plugins\hunting; the Limited tab until 2026-11-26). Opened from
-    ; Plugins > Settings; the plugin's switch is on the Plugins tab.
-    _PageHunting(p) {
-        g := this._gui
-        this._Panel(204, 152, 808, 64, "Orb & boss hunting (plugin)")
-        this._ids["limitedNote"] := Theme.Label(g, "x220 y184 w776 h20", "A built-in plugin: switched off on the Plugins tab, none of this page runs.", "muted")
-        this._Panel(204, 232, 808, 220, "Hunting (Halloween)", "In every weather biome (not rare, not event): puts on the combat aura, respawns, finds the orbs' and minions' health bars, "
-            . "walks up and uses the aura's skills (any aura with skills; never the number keys), then respawns. Once per biome. "
-            . "NORMAL has shown no orbs: it is not hunted unless Hunt in NORMAL too is on, only the aura and a respawn are made ready there. "
-            . "Needs the aura storage steps calibrated (as the obby). Auto roll can equip a new aura mid-hunt; the skills then do nothing until the next hunt. "
-            . "Shift lock keeps the character facing the target in fights; it needs Roblox's Shift Lock Switch setting on. "
-            . "Graveyard boss: once per GRAVEYARD start it looks around ~20 s for the boss (before any aura swap) and fights it up to 10 min.")
-        this._WarnOn(this._BoolField(220, 266, "Hunt orbs and minions", "Minions.enabled", 0), "Minion hunting is buggy", "Hunting orbs and minions is still very buggy at every screen size: it can get stuck, miss targets or walk off. Watch it when you use it.")
-        auraEdit := this._StrField(220, 304, "Combat aura", "Minions.aura", "Eden", 160)
-        auraEdit.OnEvent("LoseFocus", (ctl, *) => this._BigAuraCheck(ctl))
-        this._IntField(220, 342, "Hunt at most", "Minions.maxSec", 120, "seconds", 170, 60)
-        ; "Put my aura back after" removed 2026-11-23 (nobody used it)
-        this._BoolField(632, 266, "Use shift lock in fights", "Minions.shiftLock", 1)
-        this._BoolField(632, 304, "Fight the Graveyard boss", "Minions.boss", 1)
-        this._BoolField(632, 342, "Hunt in NORMAL too", "Minions.normal", 0)
-        ; 2026-11-22: the orb message (a tester) on its own row, the panel taller
-        this._Panel(204, 468, 808, 150, "Bosses, orbs and Blood Rain", "Boss message: when the chat names Sinister S. or Sinister P., the boss message is sent (Discord & Clips > Discord, Boss), "
-            . "whether hunting is on or off. Orb message (off by default): the same for a biome orb the chat names, as 'Typhoon orb has spawned'. "
-            . "Cursed Rune Fragment: one is used from your inventory when GRAVEYARD or PUMPKIN MOON starts (it starts Blood Rain), "
-            . "then none until the next Graveyard / Pumpkin Moon night. Needs the inventory calibration steps.")
-        this._BoolField(220, 502, "Send the boss message (Sinister S. / P.)", "Hunting.bossAlert", 1, 420)
-        this._BoolField(220, 540, "Send the orb message (e.g. Typhoon orb)", "Hunting.orbAlert", 0, 420)
-        this._BoolField(220, 578, "Use ONE Cursed Rune Fragment per Graveyard / Pumpkin Moon", "Hunting.cursedRune", 0, 520)
-        p.validate := ObjBindMethod(this, "_HuntingCheck")
-        this._BackBar()
-        this._SaveBar(p)
-    }
-
-    ; "" or why Hunting cannot be saved (checked before cfg is touched).
-    _HuntingCheck() {
-        secs := UiLogic.UInt(this.Ctrl("Minions.maxSec").Value, 120)
-        if (secs < 60 || secs > 900)
-            return "hunting: hunt at most 60 to 900 seconds"
-        if (Trim(this.Ctrl("Minions.aura").Value) = "")
-            return "hunting: name the combat aura"
         return ""
     }
 
@@ -6848,15 +6792,14 @@ class Dashboard {
         this._testStatus := Theme.Label(g, "x220 y268 w364 h80", "", "muted")
         this._ids["testStatus"] := this._testStatus
         ; fake alerts (2026-11-16): to one picked webhook, never the routed ones
-        this._Panel(204, 380, 396, 236, "Fake alerts (dev)", "The boss card and the rare aura alert go ONLY to the webhook you pick here, "
-            . "marked [TEST], so your public channels never see them. They work with dry run on or off. "
+        this._Panel(204, 380, 396, 236, "Fake alerts (dev)", "The rare aura alert goes ONLY to the webhook you pick here, "
+            . "marked [TEST], so your public channels never see it. It works with dry run on or off. "
             . "Fake disconnect needs the macro running: it closes Roblox and rejoins your private server, like after a crash.")
         Theme.Label(g, "x220 y414 w70 h20", "Send to", "body")
         dd := Theme.Dropdown(g, 292, 410, 200)
         this._ids["testHook"] := dd
-        this._ids["testAlert:sinister"] := Theme.Button(g, "x220 y450 w176 h30", "Fake Sinister spawn", (*) => this.TestAlert("sinister"))
-        this._ids["testAlert:aura"] := Theme.Button(g, "x404 y450 w176 h30", "Fake rare aura", (*) => this.TestAlert("aura"))
-        this._ids["testAlert:disconnect"] := Theme.Button(g, "x220 y488 w176 h30", "Fake disconnect", (*) => this.TestAlert("disconnect"))
+        this._ids["testAlert:aura"] := Theme.Button(g, "x220 y450 w176 h30", "Fake rare aura", (*) => this.TestAlert("aura"))
+        this._ids["testAlert:disconnect"] := Theme.Button(g, "x404 y450 w176 h30", "Fake disconnect", (*) => this.TestAlert("disconnect"))
         this._ids["testAlertStatus"] := Theme.Label(g, "x220 y528 w364 h76", "", "muted")
 
         ; download counts (2026-11-16): only in the dev copy (a git checkout)

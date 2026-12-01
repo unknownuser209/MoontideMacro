@@ -36,9 +36,9 @@
 ;   t.ClearView(ctx) -> closes what Covered finds (Esc for a prompt, the
 ;                       popup's X, the quest page's Exit, the Collections close click, the inventory's X, the storage's X or its
 ;                       sidebar button: _ShutStorage). -> "" clear | what is
-;                       still up (logged). MinionsTask runs it before and
-;                       during a hunt (live 2026-11-02 23:29: the storage
-;                       stayed open over a whole hunt).
+;                       still up (logged). Made for the Halloween hunt
+;                       (live 2026-11-02 23:29: the storage stayed open
+;                       over a whole fight).
 ;
 ; WHY SAILOR: Sailor walks on water, so the recorded route skips the jumps
 ; (the user records it with Sailor on).
@@ -196,15 +196,18 @@ class ObbyTask {
 
     name := "obby"
     priority := 5
-    wear := ObbyTask.Sailor      ; the aura PutOnSailor puts on (MinionsTask reuses the swap with its own)
+    wear := ObbyTask.Sailor      ; the aura PutOnSailor puts on (always Sailor in the macro; tests swap others)
     _logMute := false            ; _LogPick saw no log line after an equip (this swap): no more equips
     logoOk := false              ; first result accepted when its name is an unreadable logo (_FindTile)
 
     __New(deps := "") {
         this._tileHint := Map()
         this._tabHint := Map()       ; aura -> the storage tab it was last found on (searched first)
+        this._skillAuras := Map()    ; lower-case aura -> true: it has skills (SkillBarUp), never put back
+        this._offAfterRoll := Map()     ; lower-case aura -> true: taken off after its roll (RolledAuraItem), never put back
+        this._skillAsked := false    ; the player was asked to take a skill aura off (no storage steps)
         this._logHint := Map()       ; "aura|tab" -> the tile the Roblox log found it on (an unreadable name)
-        this._tabHint["eden"] := 2   ; Eden is on the Special tab (live): the first hunt after a start goes there at once
+        this._tabHint["eden"] := 2   ; Eden is on the Special tab (live): a swap to it goes there at once
         ; the hints kept across restarts (speed, 2026-11-17): deps hintPath, a
         ; json next to the data files ("" = memory only, the tests)
         this._hintPath := TaskEnv.Dep(deps, "hintPath", "")
@@ -218,6 +221,10 @@ class ObbyTask {
             this._auraFn := () => {known: false, name: ""}
         this._set := ""              ; {name, at}: the last aura change seen on the button
         this._owed := ""             ; {prev}: the aura still to put back after a halted run
+        ; ... kept across a restart (live 2026-11-29 12:22: F3 mid-obby, the
+        ; macro reopened, the owed Jazz_Orchestra was gone from memory and
+        ; every later obby left no aura on)
+        this._owed := this._ReadOwed()
         this._pickWas := "off"       ; _LogPick: "on" when the aura was worn already
         this.finished := false       ; blessing seen, aura back (App._RunTask; bug hunt 2026-11-27)
         this._uiFailKind := ""       ; the stuck window behind the last failed swap (_UiFail)
@@ -420,11 +427,22 @@ class ObbyTask {
         if !IsObject(c)
             return false
         cctx := CleanupCtx(ctx)
-        ok := this._Restore(c, info.prev, cctx)
+        prev := info.prev
+        if (prev != "" && this._skillAuras.Has(StrLower(prev))) {
+            this._env.Log("obby: " prev " has skills (E is one of them): not put back, no aura on")
+            prev := ""
+        }
+        if (prev != "" && this._offAfterRoll.Has(StrLower(prev))) {
+            this._env.Log("obby: " prev " was taken off after its roll (Take off rolled auras): not put back, no aura on")
+            prev := ""
+        }
+        ok := this._Restore(c, prev, cctx)
+        if (ok && prev != "" && this.SkillBarUp())
+            ok := this._SkillOff(c, prev, cctx) > 0
         if (!ok && (cctx.ShouldStop() || this._retryRestore))
             this.Owe(info)                              ; halted, or the search was stuck: after the rejoin
         else
-            this._owed := ""                            ; done, or failed and reported
+            this._PayOwed()                             ; done, or failed and reported
         return ok
     }
 
@@ -432,8 +450,44 @@ class ObbyTask {
     ; Record cancelled): the next PutOnSailor keeps info.prev as the aura to
     ; put back, instead of taking Sailor for the user's own aura.
     Owe(info) {
-        if (IsObject(info) && info.ok && !info.had)
+        if (IsObject(info) && info.ok && !info.had) {
             this._owed := {ok: true, had: false, prev: info.prev}
+            this._WriteOwed()
+        }
+    }
+
+    ; The owed aura's file: next to the hints (deps hintPath; "" = memory
+    ; only). One line "prev=<aura>" ("prev=" = no aura before: Sailor off).
+    _OwedPath() => (this._hintPath = "") ? "" : RegExReplace(this._hintPath, "i)\.json$", "") "_owed.txt"
+
+    _ReadOwed() {
+        p := this._OwedPath()
+        if (p = "" || !FileExist(p))
+            return ""
+        try {
+            t := Trim(FileRead(p, "UTF-8"), " `t`r`n")
+            if (SubStr(t, 1, 5) = "prev=")
+                return {ok: true, had: false, prev: SubStr(t, 6)}
+        }
+        return ""
+    }
+
+    _WriteOwed() {
+        p := this._OwedPath()
+        if (p = "")
+            return
+        try {
+            f := FileOpen(p, "w", "UTF-8")
+            f.Write("prev=" this._owed.prev)
+            f.Close()
+        }
+    }
+
+    _PayOwed() {
+        this._owed := ""
+        p := this._OwedPath()
+        if (p != "" && FileExist(p))
+            try FileDelete(p)
     }
 
     Owed() => IsObject(this._owed) ? this._owed.prev : ""
@@ -515,6 +569,10 @@ class ObbyTask {
         p := ObbyTask._NameParts(text)
         f := p.f
         if (f = "" || want = "")
+            return "unread"
+        ; stroke marks only (live 2026-11-29 15:01: Jazz : Orchestra's script
+        ; font read 'I Ill', '1 111'): no name was read
+        if RegExMatch(f, "^[i1]+$")
             return "unread"
         if p.cont                                       ; "Sailor:" + a name the read lost
             return (StrLen(f) < StrLen(want) && SubStr(want, 1, StrLen(f)) == f) ? "unread" : "other"
@@ -775,7 +833,7 @@ class ObbyTask {
         return out
     }
 
-    ; The obby and the minions' aura swap each keep the hints (one file):
+    ; Each ObbyTask keeps the hints in one file (the Halloween hunt's swap did too):
     ; the file is read again and only what THIS one changed since it last
     ; read it is written over it (a whole-map save dropped the other's
     ; entries, 2026-11-18 review); both then hold the merged hints.
@@ -876,7 +934,7 @@ class ObbyTask {
             ; logoOk: some auras' names show as a logo there that OCR cannot
             ; read (Eden, live 2026-10-31). Then the first result is taken
             ; when its panel reads nothing but its button reads Equip /
-            ; Unequip (MinionsTask; the obby keeps the strict check).
+            ; Unequip (logoOk; the obby keeps the strict check).
             ; The button shows with nothing selected too (an empty search,
             ; live 2026-11-01), so the info panel must show the selected
             ; aura's lines ("Rolled at: ...", "With luck of ...").
@@ -1042,6 +1100,113 @@ class ObbyTask {
             : () => Input.TitleUp(env.io, env.ocrFn) ? ObbyTask.TidyLabels["title"]
                 : Input.PurchaseUp(env.io, env.ocrFn) ? ObbyTask.TidyLabels["purchase"] : ""
         return {up: up, close: (label, ctx) => this.CloseCovered(names.Has(label) ? names[label] : "", ctx, true)}
+    }
+
+    ; SKILL AURAS (live 2026-11-28 21:46..22:03, Tree House): an aura with
+    ; skills shows them as a bar bottom right, one row per key (R F T E Q:
+    ; "Enchanted Shockwave", "Nature's Guard", ...). E is one of them, and E
+    ; is the key that talks to Captain Flarg and starts Memory Match: every
+    ; sell walk "missed the shop" (read ''), 4 re-walks -> paused, and the
+    ; obby put Tree House back after every run (the aura from before). The
+    ; bar reads as 5 rows on the real frames (skill_aura_*); no other frame
+    ; has 3 rows of words there.
+    static SkillBox := {x: 2010, y: 1050, w: 540, h: 260}
+    static SkillMinRows := 3
+    static SkillRows(text) {
+        n := 0
+        for l in StrSplit(String(text), "`n", "`r")
+            if RegExMatch(l, "[A-Za-z]{4}")
+                n++
+        return n
+    }
+    SkillBarUp() {
+        env := this._env
+        if (!IsObject(env.ocrFn) && !HasMethod(env.io, "Ocr"))
+            return false
+        return ObbyTask.SkillRows(Input._Read(env.io, Screen.Rect(ObbyTask.SkillBox, "BR"), env.ocrFn)) >= ObbyTask.SkillMinRows
+    }
+
+    ; The skill aura on now, for the tidy between tasks (App): taken off by
+    ; the storage swap and remembered, so the obby never puts it back. No
+    ; storage steps (or the aura's name unknown): nothing to close, the
+    ; player is asked once.
+    SkillAuraItem() {
+        return {up: () => this._SkillUp(), close: (label, ctx) => this._SkillOffNow(ctx)}
+    }
+    _SkillUp() {
+        if !this.SkillBarUp() {
+            this._skillAsked := false
+            return ""
+        }
+        name := this._Aura().name
+        if (!IsObject(this._AuraCal()) || name = "" || ObbyTask.SameAura(name, this.wear)) {
+            if !this._skillAsked
+                this._env.Log("your aura" (name != "" ? " (" name ")" : "") " has skills on R / F / T / E / Q, and E is the key the macro "
+                    . "talks to Captain Flarg and Memory Match with: take it off (or calibrate Aura Storage so the macro can)")
+            this._skillAsked := true
+            return ""
+        }
+        return "aura with skills (" name ")"
+    }
+    _SkillOffNow(ctx) {
+        c := this._AuraCal()
+        name := this._Aura().name
+        return (IsObject(c) && name != "") ? this._SkillOff(c, name, ctx) : 0
+    }
+    ; -> 1 off | 0 not | -1 stopped
+    _SkillOff(c, name, ctx) {
+        this._skillAuras[StrLower(name)] := true
+        r := this._SetAura(c, name, false, ctx)
+        if (r > 0)
+            this._env.Log("obby: " name " has skills on R / F / T / E / Q (E is the macro's talk key for Captain Flarg "
+                . "and Memory Match): took it off, no aura on now")
+        return r
+    }
+
+    ; ROLLED AURAS ([Auras] unequipRolled, BiomeEvents.rolledOn): the aura the
+    ; game put on after a roll, for the tidy between tasks (App): taken off by
+    ; the storage swap and remembered, so the obby never puts it back.
+    ; getFn() -> its name or ""; clearFn() forgets it (done, failed, not on
+    ; any more, or no storage steps: one try per roll).
+    RolledAuraItem(getFn, clearFn) {
+        return {up: () => this._RolledUp(getFn, clearFn), close: (label, ctx) => this._RolledOff(getFn, clearFn, ctx)}
+    }
+    _RolledUp(getFn, clearFn) {
+        name := Trim(String(getFn()))
+        if (name = "")
+            return ""
+        cur := this._Aura()
+        if ObbyTask.SameAura(name, this.wear) {
+            clearFn()                                   ; Sailor: the obby's own
+            return ""
+        }
+        if (cur.known && cur.name != "" && !ObbyTask.SameAura(cur.name, name)) {
+            ; another aura on now (live 2026-11-29 03:37: Matrix : Reality
+            ; rolled mid-obby, the obby's put-back wore Atlas again 8 s later)
+            this._env.Log("rolled aura " name " is not on any more (" cur.name " is): nothing to take off")
+            clearFn()
+            return ""
+        }
+        if !IsObject(this._AuraCal()) {
+            this._env.Log("rolled aura " name " was put on by the game: calibrate Aura Storage (aura_open ... aura_close) so the macro can take it off")
+            clearFn()
+            return ""
+        }
+        return "rolled aura (" name ")"
+    }
+    ; -> 1 off | 0 not | -1 stopped (kept for the next tidy)
+    _RolledOff(getFn, clearFn, ctx) {
+        c := this._AuraCal()
+        name := Trim(String(getFn()))
+        if (!IsObject(c) || name = "")
+            return 0
+        this._offAfterRoll[StrLower(name)] := true
+        r := this._SetAura(c, name, false, ctx)
+        if (r >= 0)
+            clearFn()
+        if (r > 0)
+            this._env.Log("took off " name " (the game put it on after its roll; Take off rolled auras is on): no aura on now")
+        return r
     }
 
     ; The title screen alone (App, before a task is launched).
@@ -1386,6 +1551,12 @@ class ObbyTask {
         this._uiFailKind := kind                    ; _Restore: a stuck window, not a missing aura
         if (read != "")
             env.Log("obby: (" kind ") the box read '" SubStr(Trim(RegExReplace(read, "\s+", " ")), 1, 40) "'")
+        this._Shot(kind)
+    }
+
+    ; One screenshot per ShotGapMs per kind, its path logged.
+    _Shot(kind) {
+        env := this._env
         if !this.HasOwnProp("_shotAt")
             this._shotAt := Map()
         now := env.Now()
@@ -1599,6 +1770,16 @@ class ObbyTask {
             this._why := this._listed
                 ? "the aura storage search lists results, but none read or went on as '" aura "' (first tile's name read: '" first "')"
                 : "no '" aura "' in the aura storage search (first tile's name read: '" first "')"
+            if this._pickMiss {
+                ; live 2026-11-29 06:06 (01:11 for Sailor): the search for
+                ; Atlas listed Atlas : A.T.L.A.S. and Atlas : Yuletide but no
+                ; plain Atlas on both tries; with no read of the box and no
+                ; screen the cause stayed unknown
+                sb := ObbyTask.SearchBox
+                rd := String((env.ocrFn)(c.aura_search.x + sb.dx, c.aura_search.y + sb.dy, sb.w, sb.h, ObbyTask.SearchScale))
+                env.Log("obby: " aura " not among the results: the search box read '" SubStr(Trim(RegExReplace(rd, "\s+", " ")), 1, 30) "'")
+                this._Shot("aura pick")
+            }
             if this._empty {
                 this._UiFail("aura search", this.HasOwnProp("_searchRead") ? this._searchRead : "")
                 this._StuckTrip(aura)
@@ -1861,7 +2042,11 @@ class ObbyTask {
                 env.Log("obby: result " k ": the button reads '" SubStr(Trim(RegExReplace(this._btn, "\s+", " ")), 1, 30) "', not Equip: skipped")
                 continue
             }
-            if ((rn := this._ReadName(c, aura)).v = "other") {
+            ; the tile the log found it on last time is equipped whatever its
+            ; name reads (live 2026-11-29 15:01: Jazz : Orchestra's script
+            ; font read 'I Ill', taken for another aura: the put-back missed);
+            ; a wrong one is caught by the log below and the hint dropped
+            if (!hint && (rn := this._ReadName(c, aura)).v = "other") {
                 env.Log("obby: result " k " reads as another aura ('" SubStr(Trim(RegExReplace(rn.text, "\s+", " ")), 1, 30) "'): skipped")
                 continue                                ; its name reads now: another aura
             }

@@ -6,6 +6,7 @@
 #Include %A_LineFile%\..\Screen.ahk
 #Include %A_LineFile%\..\Pixel.ahk
 #Include %A_LineFile%\..\ChatGuard.ahk
+#Include %A_LineFile%\..\Lag.ahk
 ; ---------------------------------------------------------------------------
 ; Input: keyboard/mouse helpers and the timed route player.
 ; DESIGN coordinates (2560x1440); the real io (InputScreenIO) maps them to
@@ -260,14 +261,10 @@ class Input {
     )
     static _quick := false
     static _settled := ""
-    ; Keys and clicks sent through Input so far: the same count later = nothing
-    ; moved the player or opened a menu since (MinionsTask._StillAtSpawn).
-    static Sent := 0
 
     static Click(x, y, io := "") {
         io := Input._Backend(io)
         ChatGuard.ClearFor(io, "", [x, y])       ; the chat over it (below 1440p): hidden first
-        Input.Sent++
         io.MoveTo(x, y)
         io.Wait(Input.ClickSettleMs)
         io.ClickHere()
@@ -540,7 +537,6 @@ class Input {
     static PhysKey(k) => (k is String && Input.ScanCodes.Has(k)) ? Input.ScanCodes[k] : k
 
     static _Press(k, io) {
-        Input.Sent++
         Input._held[StrLower(k)] := {key: k, io: io}
         io.Down(k)
     }
@@ -687,7 +683,7 @@ class Input {
         Loop Input.ResetTries {
             keys := [["Esc", t["afterEsc"]], ["r", t["afterR"]]]
             if (A_Index > 1) {
-                if !io.Wait(Input.ResetRetryMs, ctx)
+                if !io.Wait(Lag.Ms(Input.ResetRetryMs), ctx)
                     return false
                 if Input._Has(io, "menu")
                     keys := [["r", t["afterR"]]]        ; the menu is open: Esc would close it
@@ -724,7 +720,8 @@ class Input {
         return Input.ReAim(ctx, io)
     }
 
-    static _Timing() => Input._quick ? Input.ResetQuick : Input.ResetTiming
+    ; laggy PC mode (Lag): every wait of the respawn and the camera re-aim longer
+    static _Timing() => Lag.Scale(Input._quick ? Input.ResetQuick : Input.ResetTiming)
 
     ; ResetToSpawn with ResetQuick's waits. settled: fn -> true once the
     ; respawn shows in Roblox's log ("" = afterEnter in full). No screen
@@ -808,7 +805,7 @@ class Input {
 
     ; The original FishSol sequence, no screen checks. -> false if stopped.
     static _ResetBlind(ctx, io) {
-        t := Input.ResetTiming
+        t := Lag.Scale(Input.ResetTiming)          ; laggy PC mode: longer
         for pair in [["Esc", t["afterEsc"]], ["r", t["afterR"]], ["Enter", t["afterEnter"]]] {
             if (IsObject(ctx) && ctx.ShouldStop())
                 return false
@@ -832,7 +829,6 @@ class Input {
         io.MoveTo(pt[1], pt[2])
         if !io.Wait(t["aroundClick"], ctx)
             return -1
-        Input.Sent++
         io.ClickHere()
         return io.Wait(t["aroundClick"], ctx) ? 1 : -1
     }
@@ -897,7 +893,7 @@ class Input {
         if (!Input.CanShiftLock(io) || (IsObject(ctx) && ctx.ShouldStop()))
             return -1
         io.MouseAt(Input.ShiftProbe[1], Input.ShiftProbe[2])
-        if !io.Wait(Input.ShiftSettleMs, ctx)
+        if !io.Wait(Lag.Ms(Input.ShiftSettleMs), ctx)
             return -1
         p := io.MousePos()
         c := Input.ShiftCentre
@@ -925,7 +921,7 @@ class Input {
         ; 2026-11-10 04:09: every task skipped for 10 min) -> zoom out
         if (!on && s = 1 && HasMethod(io, "Wheel")) {
             io.Wheel("down", Input.FirstPersonOut, 25)
-            if !io.Wait(Input.ShiftSettleMs, ctx)
+            if !io.Wait(Lag.Ms(Input.ShiftSettleMs), ctx)
                 return false
             s := Input.ShiftLockOn(io, ctx)
             if (s = 1) {                         ; zoomed out, now shift lock itself
@@ -1020,13 +1016,13 @@ class Input {
             return 0
         Loop Input.PurchaseTries {
             Input.Key("Esc", Input.TapHoldMs, io)
-            io.Wait(Input.PurchaseMs)
+            io.Wait(Lag.Ms(Input.PurchaseMs))
             if !Input.PurchaseUp(io, ocr) {
                 ; an Esc after the prompt had already gone opened the Roblox
                 ; menu: shut it again (only when it reads)
                 if (A_Index > 1 && Input._Has(io, "menu")) {
                     Input.Key("Esc", Input.TapHoldMs, io)
-                    io.Wait(Input.PurchaseMs)
+                    io.Wait(Lag.Ms(Input.PurchaseMs))
                 }
                 return 1
             }
@@ -1094,13 +1090,13 @@ class Input {
             return g
         pt := Input._DailyPt("daily_claim", Input.DailyClaim)
         io.MoveTo(pt[1], pt[2])
-        if !io.Wait(Input.DailyHoverMs, ctx)
+        if !io.Wait(Lag.Ms(Input.DailyHoverMs), ctx)
             return -1
         if (Input.PurchaseUp(io, ocr) || !Input.DailyClaimUp(io, ocr))
             return 0
         io.ClickHere()
         Input._Log("input: Daily Rewards - claimed today's reward")
-        return io.Wait(Input.DailyClaimMs, ctx) ? 1 : -1
+        return io.Wait(Lag.Ms(Input.DailyClaimMs), ctx) ? 1 : -1
     }
 
     ; Claims today's reward (when its button reads Claim), then closes the
@@ -1124,14 +1120,14 @@ class Input {
             if (g <= 0)
                 return g ? -1 : 2
             io.MoveTo(pt[1], pt[2])
-            if !io.Wait(Input.DailyHoverMs, ctx)
+            if !io.Wait(Lag.Ms(Input.DailyHoverMs), ctx)
                 return -1
             if Input.PurchaseUp(io, ocr)
                 return 2
             if !Input.DailyUp(io, ocr)
                 return 1
             io.ClickHere()
-            if !io.Wait(Input.DailyMs, ctx)
+            if !io.Wait(Lag.Ms(Input.DailyMs), ctx)
                 return -1
             if !Input.DailyUp(io, ocr)
                 return 1
@@ -1203,12 +1199,12 @@ class Input {
             if Input.PurchaseUp(io, ocr)
                 return 2
             io.MoveTo(pt[1], pt[2])
-            if !io.Wait(Input.DailyHoverMs, ctx)
+            if !io.Wait(Lag.Ms(Input.DailyHoverMs), ctx)
                 return -1
             io.ClickHere()
             waited := 0
             Loop {
-                if !io.Wait(Input.TitlePollMs, ctx)
+                if !io.Wait(Lag.Ms(Input.TitlePollMs), ctx)
                     return -1
                 waited += Input.TitlePollMs
                 if !Input.TitleUp(io, ocr)
@@ -1264,7 +1260,7 @@ class Input {
                 return 2
             if (waited >= Input.ResetSeeMs)
                 return 0
-            if !io.Wait(Input._PollMs(), ctx)
+            if !io.Wait(Lag.Ms(Input._PollMs()), ctx)
                 return -1
             waited += Input._PollMs()
         }
@@ -1348,7 +1344,7 @@ class Input {
                 return 1
             if (waited >= Input.ResetSeeMs)
                 return 0
-            if !io.Wait(Input._PollMs(), ctx)
+            if !io.Wait(Lag.Ms(Input._PollMs()), ctx)
                 return -1
             waited += Input._PollMs()
         }

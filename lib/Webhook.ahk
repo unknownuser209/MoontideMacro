@@ -117,7 +117,7 @@
 ; ---------------------------------------------------------------------------
 
 class Webhook {
-    static EventTypes := ["biome", "rare", "merchant", "quests", "craft", "errors", "startstop", "potions", "clips", "obby", "memorymatch", "sinister"]
+    static EventTypes := ["biome", "rare", "merchant", "quests", "craft", "errors", "startstop", "potions", "clips", "obby", "memorymatch"]
     static _UrlRe := "i)^https://(?:(?:ptb|canary)\.)?(?:discord|discordapp)\.com/api/(?:v\d+/)?webhooks/\d+/[\w-]+(?:\?.*)?$"
     static _InflightTimeoutMs := 30000
     ; Pacing per webhook URL (2026-10-27 review): Discord allows about 5

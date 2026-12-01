@@ -32,7 +32,7 @@
 ; ---------------------------------------------------------------------------
 
 class Config {
-    static EventTypes := ["biome", "rare", "merchant", "quests", "craft", "errors", "startstop", "potions", "clips", "obby", "memorymatch", "sinister"]
+    static EventTypes := ["biome", "rare", "merchant", "quests", "craft", "errors", "startstop", "potions", "clips", "obby", "memorymatch"]
 
     ; Section write order in settings.ini (others follow alphabetically,
     ; then Webhook.N numerically).
@@ -76,21 +76,29 @@ class Config {
         }
     }
 
-    ; Settings the app no longer has (2026-11-23: Minions.putBack, "Put my
-    ; aura back after", nobody used it; 2026-11-25: General.joinButton and
-    ; its marker joinDefaultOn, the Join Server link is always on, the user):
+    ; Settings the app no longer has (2026-11-25: General.joinButton and
+    ; its marker joinDefaultOn, the Join Server link is always on, the user;
+    ; 2026-11-28: Plugins.hunting, the Halloween hunting plugin's switch):
     ; dropped on load, gone from the file at the next Save.
-    static RetiredKeys := ["Minions.putBack", "General.joinButton", "General.joinDefaultOn"]
+    static RetiredKeys := ["General.joinButton", "General.joinDefaultOn", "Plugins.hunting"]
+    ; Whole sections the app no longer has, dropped the same way (2026-11-28:
+    ; Halloween over, the orb / boss hunting plugin removed with its
+    ; [Hunting] and [Minions] settings and the older [Limited] tab's).
+    static RetiredSections := ["Hunting", "Minions", "Limited"]
+    ; Webhook event boxes the app no longer has: left out of a webhook's
+    ; event list on load (2026-11-28: the Halloween boss / orb message).
+    static RetiredEvents := ["sinister"]
 
     ; Settings that moved (old path -> new path), on load: the old value goes
     ; to the new key unless the new key is already set, then the old key is
-    ; dropped (gone from the file at the next Save). 2026-11-26: the Limited
-    ; tab became the built-in "Orb & boss hunting" plugin (Plugins tab), its
-    ; keys moved from [Limited] to [Hunting].
-    static RenamedKeys := Map("Limited.bossAlert", "Hunting.bossAlert", "Limited.orbAlert", "Hunting.orbAlert"
-        , "Limited.cursedRune", "Hunting.cursedRune")
+    ; dropped (gone from the file at the next Save). None now (the [Limited]
+    ; -> [Hunting] move of 2026-11-26 went with the hunting plugin).
+    static RenamedKeys := Map()
 
     _DropRetired() {
+        for sec in Config.RetiredSections
+            if this.sections.Has(sec)
+                this.sections.Delete(sec)
         for old, new in Config.RenamedKeys {
             o := Config._SplitPath(old), n := Config._SplitPath(new)
             if !(this.sections.Has(o[1]) && this.sections[o[1]].Has(o[2]))
@@ -170,11 +178,13 @@ class Config {
         g := Config._CIMap()
         g["privateServer"] := ""
         g["windowed"] := "0"          ; 1 = Roblox may be in a window (used as the player sized it); 0 = fullscreen only
-        g["idleMode"] := "0"          ; 1 = Start only reads (biomes, auras, chat, biome clock): no clicks, no keys, Roblox may stay behind other windows
+        g["idleMode"] := "0"          ; 1 = Start only reads (biomes, auras, chat): no clicks, no keys, Roblox may stay behind other windows
         g["vip"] := "1"
         g["fishing"] := "1"           ; 0 = never fish (only quests, craft, merchants, potions...)
         g["sellEvery"] := "15"
         g["sellAll"] := "1"
+        g["laggyPc"] := "0"           ; 1 = laggy PC mode (lib\Lag.ahk): menu / shop / respawn waits twice as long
+        g["keepFish"] := "0"          ; 1 = never sell: fish only (the trip to the spot still passes the fisher)
         g["advancedFishing"] := "0"
         g["legacyReel"] := "0"        ; 1 = FishSol minigame logic (old reel UI)
         g["advancedThreshold"] := "20"
@@ -197,6 +207,8 @@ class Config {
         cr["enabled"] := "0"          ; Fish shop buys on/off: off for a new install (it spends in-game money; audit 2026-11-20). Only a NEW settings.ini gets these; a missing key still reads 1 (the code defaults), so no existing user changes
         cr["qty"] := "1"              ; units bought per potion per crafted notification (1..999)
         cr["minIntervalMin"] := "10"  ; minutes after a craft run / buy before the crafted notification is read again
+        cr["timer"] := "0"            ; 1 = craft on a timer (every timerMin), not after the crafted notification
+        cr["timerMin"] := "10"        ; minutes between timed crafts (1..1440)
         ; Optional per-potion override: qty_<id> = number, <id> = the potion
         ; name lower-cased with non-alphanumerics as "_" (qty_lucky_potion = 3).
         cr["cauldron"] := "0"         ; 1 = also visit Stella's cauldron (needs recorded routes)
@@ -228,20 +240,9 @@ class Config {
         bi["selectorDrive"] := ""     ; which Drive the Selector picks (BiomeItemsTask.Drives)
         bi["blacklist"] := ""         ; comma list of biomes: no items used while one is up (wait for the next biome)
         d["BiomeItems"] := bi
-        ; Hunting (the built-in "Orb & boss hunting" plugin, lib\plugins\hunting;
-        ; [Limited] before 2026-11-26, RenamedKeys): the bosses' Discord message
-        ; from the chat (hunting on or off) and one Cursed Rune Fragment per
-        ; GRAVEYARD / PUMPKIN MOON night. All of it only while the plugin is on.
-        lm := Config._CIMap()
-        lm["bossAlert"] := "1"        ; 1 = a Sinister S. / P. line in the chat sends the "sinister" message
-        lm["orbAlert"] := "0"         ; 1 = an orb line in the chat ("Typhoon Orb has spawned") sends the "sinister" message (2026-11-22; off: orbs come in most biomes)
-        lm["cursedRune"] := "0"       ; 1 = use ONE Cursed Rune Fragment when GRAVEYARD or PUMPKIN MOON starts
-        d["Hunting"] := lm
-        ; Plugins (lib\Plugins.ahk): <id> = 1 on / 0 off. The built-in ones;
-        ; a plugin dropped into plugins\ is off until switched on.
-        pl := Config._CIMap()
-        pl["hunting"] := "1"
-        d["Plugins"] := pl
+        ; Plugins (lib\Plugins.ahk): <id> = 1 on / 0 off, written when one is
+        ; switched; no built-in one now, and a plugin dropped into plugins\ is
+        ; off until switched on.
         ; Rare aura alert (2026-11-16): a new aura the player rolled, as rare
         ; as minRarity or rarer, goes to the Rare webhooks with a screenshot
         ; and pings userId.
@@ -278,19 +279,11 @@ class Config {
         mm["enabled"] := "0"
         mm["route"] := "memory_match" ; routes.json route that walks to the game
         d["MemoryMatch"] := mm
-        ; Minions (lib/tasks/Minions.ahk): fight the weather biomes' orbs.
-        mn := Config._CIMap()
-        mn["enabled"] := "0"
-        mn["aura"] := "Eden"          ; combat aura worn for the hunt
-        mn["maxSec"] := "120"         ; longest hunt per biome
-        mn["shiftLock"] := "1"        ; 1 = shift lock on in fights (Roblox's Shift Lock Switch setting on)
-        mn["boss"] := "1"             ; 1 = look for (and fight) the boss once per GRAVEYARD start
-        mn["bigAuras"] := "Equinox,Luminosity"   ; big auras: the fight camera stays zoomed all the way out (and a warning)
-        d["Minions"] := mn
-        ; Aura swaps (ObbyTask's storage swap: Sailor for the obby, the
-        ; Minions combat aura, putting the aura from before back).
+        ; Aura swaps (ObbyTask's storage swap: Sailor for the obby, putting
+        ; the aura from before back).
         au := Config._CIMap()
         au["equipFirst"] := "0"       ; 1 = equip the first search result, no name / button reads (low resolutions)
+        au["unequipRolled"] := "0"    ; 1 = a rolled aura the game puts on is taken off between tasks (less lag)
         d["Auras"] := au
         m := Config._CIMap()
         m["enabled"] := "0"
@@ -580,9 +573,12 @@ class Config {
             list := StrSplit(ev, ",")
         else
             throw TypeError("Config: webhook events must be an Array or comma-separated String")
+        retired := Map()
+        for e in Config.RetiredEvents
+            retired[e] := true
         for e in list {
             e := StrLower(Trim(String(e)))
-            if (e != "")
+            if (e != "" && !retired.Has(e))
                 events.Push(e)
         }
         return Map(

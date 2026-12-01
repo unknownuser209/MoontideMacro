@@ -302,7 +302,7 @@ Test_Webhooks_HeaderCaptionsFit() {
                     for j, b in caps
                         if (i < j && ovR(p, UiDashPos(b)))
                             bad .= " | '" a.Text "' overlaps '" b.Text "'"
-                    for o in [d.Ctrl("panelTitle:Webhooks:Webhooks"), d.Ctrl("hook1.name"), d.Ctrl("hook1.men"), d.Ctrl("hook1.test"), d.Ctrl("hook1.ev1")._box, d.Ctrl("hook1.ev12")._box]
+                    for o in [d.Ctrl("panelTitle:Webhooks:Webhooks"), d.Ctrl("hook1.name"), d.Ctrl("hook1.men"), d.Ctrl("hook1.test"), d.Ctrl("hook1.ev1")._box, d.Ctrl("hook1.ev" Dashboard.Events.Length)._box]
                         if ovR(p, UiDashPos(o))
                             bad .= " | '" a.Text "' overlaps a control at " UiDashPos(o).x "," UiDashPos(o).y
                 }

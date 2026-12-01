@@ -31,6 +31,7 @@ class ObStore {
         this.leftover := ""          ; the search text from before
         this.logName := "-"          ; "-" = the log follows the game; else what the log still says
         this.special := []           ; auras under the Special tab (the rest: Regular)
+        this.hide := []              ; auras the game's search leaves out (live 2026-11-29 06:06: plain Atlas)
         this.logo := []              ; auras whose name panel is a logo (OCR reads nothing)
         this.drop := 0               ; Equip / Unequip clicks the game drops (the first n)
         this.coll := false           ; the Aura Collections screen is up (covers the storage)
@@ -63,7 +64,10 @@ class ObStore {
             sp := false
             for x in this.special
                 sp := sp || (x == a)
-            if ((tab = "special") = sp && InStr(GameLists.Fold(a), GameLists.Fold(search)))
+            hid := false
+            for x in this.hide
+                hid := hid || (x == a)
+            if (!hid && (tab = "special") = sp && InStr(GameLists.Fold(a), GameLists.Fold(search)))
                 out.Push(a)
         }
         return out
@@ -157,8 +161,6 @@ class ObStore {
         db := Input.DailyBox
         if (x = db.x && y = db.y)
             return s.daily ? "noily Rewords" : ""
-        if (this.HasOwnProp("boardPrompt") && x = MinionsTask.PromptBox.x && y = MinionsTask.PromptBox.y)
-            return "Quest Board`nSee Q uests"
         if (x = ObbyTask.QuestBox.x && y = ObbyTask.QuestBox.y)
             return s.quest ? "Objects" : ""
         if (x = ObbyTask.QuestExitBox.x && y = ObbyTask.QuestExitBox.y)
@@ -513,6 +515,30 @@ Test_Obby_NameMatchesTheGameFont() {
 
 ; live 2026-11-10 12:34: "Sailor" equipped Sailor: Admiral first; the names
 ; must match exactly after folding, a partial read is never a match
+; live 2026-11-29 15:01: Jazz : Orchestra's script font reads 'I Ill',
+; '1 111', '- I Ill': stroke marks only, no name. Taken for another aura,
+; the tile the Roblox log had found it on was skipped and the put-back
+; missed. Stroke-only reads are unread; a tile the log found the aura on
+; last time is equipped and the log asked, whatever its name reads.
+Test_Obby_StrokeOnlyNameReadIsUnread() {
+    for t in ["I Ill", "1 111", "- I Ill", ". I Ill", "| l |"]
+        AssertEq(ObbyTask.NameRead(t, "Jazz_Orchestra"), "unread", "'" t "'")
+    AssertEq(ObbyTask.NameRead("Glock", "Jazz_Orchestra"), "other", "a real name stays other")
+}
+
+Test_Obby_LogHintTileTriedWhateverItsNameReads() {
+    owned := ["Sailor", "Glock", "Orchestra Alpha", "Orchestra Beta", "Jazz_Orchestra"]   ; Orchestra search: Jazz is result 3
+    o := QmObbyTask("Jazz_Orchestra", , , , owned)
+    o.s.names["Jazz_Orchestra"] := "I in"          ; a script-font misread with a real letter
+    o.t._logHint["jazz_orchestra|1"] := 3          ; the log found it on result 3 last time
+    sw := o.t.PutOnSailor(SchedCtx())
+    AssertTrue(sw.ok, "Sailor on")
+    AssertEq(sw.prev, "Jazz_Orchestra", "the aura before")
+    AssertTrue(o.t.PutBack(SchedCtx(), sw), "put back")
+    AssertEq(o.s.State().eq, "Jazz_Orchestra", "Jazz_Orchestra on again")
+    AssertTrue(QmObbyLogHas(o.logs, "tile 3 from last time"), "by the log hint")
+}
+
 Test_Obby_NameReadIsExactAfterNormalising() {
     AssertEq(ObbyTask.NameRead("Sailor", "Sailor"), "same", "plain")
     AssertEq(ObbyTask.NameRead("SAILOR`n1 in 12,000,000", "sailor"), "same", "case, rarity line")
@@ -756,6 +782,45 @@ Test_Obby_HaltOwesTheAuraToTheNextRun() {
     AssertEq(o.t.Run(SchedCtx()), 1, "next run")
     AssertEq(o.s.State().eq, "Glock", "Glock back after the next run")
     AssertEq(o.t.Owed(), "", "paid")
+}
+
+; live 2026-11-29 12:22: F3 mid-obby with Sailor on, then the macro was
+; reopened: the owed aura (Jazz_Orchestra) lived only in memory, the next
+; obby found Sailor on and took it for the user's own aura, and from 13:54
+; each obby took Sailor off and left no aura on. The owed aura is kept in a
+; file next to the hints (deps hintPath) until it is put back.
+Test_Obby_OwedAuraSurvivesARestart() {
+    dir := A_Temp "\vesper_owed_" A_TickCount
+    DirCreate(dir)
+    try {
+        hints := dir "\aura_hints.json"
+        io := QmIO(), wh := QmWh(), logs := []
+        s := ObStore(io, "Glock", ["Sailor", "Glock", "Celestial"])
+        mk := () => ObbyTask({
+            cfg: QmCfg(Map("Obby.enabled", 1), QmObbyRoutes()),
+            io: io, webhook: wh, cal: QmObbyCal(true),
+            ocr: (x, y, w, h, scale := 1) => s.Ocr(x, y, w, h, scale),
+            pixel: (x, y, c, tol) => s.Pixel(x, y, c, tol), rect: (x, y, w, h) => s.Rect(x, y, w, h),
+            aura: () => s.Aura(), log: (m) => logs.Push(m), hintPath: hints
+        })
+        t := mk()
+        ctx := SchedCtx()
+        io.DefineProp("Down", {Call: (self, k) => (self.log.Push("down " k), (k = "w") ? ctx.Stop() : 0)})
+        t.Run(ctx)
+        AssertEq(s.State().eq, "Sailor", "F3: Sailor stays on")
+        AssertEq(t.Owed(), "Glock", "Glock owed")
+        ; the macro is closed and opened again
+        io.DefineProp("Down", {Call: (self, k) => self.log.Push("down " k)})
+        t2 := mk()
+        AssertEq(t2.Owed(), "Glock", "still owed after the restart")
+        AssertEq(t2.Run(SchedCtx()), 1, "next run")
+        AssertEq(s.State().eq, "Glock", "Glock back on")
+        AssertEq(t2.Owed(), "", "paid")
+        t3 := mk()
+        AssertEq(t3.Owed(), "", "and paid for the next restart too")
+    } finally {
+        try DirDelete(dir, true)
+    }
 }
 
 ; a preempt during the Sailor swap itself: the swap finishes
@@ -1725,6 +1790,31 @@ Test_Obby_ListedButUnconfirmedIsNotAStuckSearch() {
         AssertEq(o.wh.Count("errors"), 1, "reported once")
         AssertTrue(QmObbyLogHas(o.logs, "put it back by hand"), "by hand")
         AssertEq(UiStuck.Total(), 0, "never a stuck search")
+    } finally UiStuck.Reset()
+}
+
+; live 2026-11-29 06:06 (and 01:11 for Sailor): the search for Atlas listed
+; Atlas : A.T.L.A.S. (Regular) and Atlas : Yuletide (Special) but no plain
+; Atlas, both tries; the two were equipped in turn and the put-back missed.
+; No screen and no read of the box: the cause is unknown. Now such a miss
+; logs what the search box read and saves one screen (ShotGapMs).
+Test_Obby_ListedButMissedSavesTheSearchEvidence() {
+    UiStuck.Reset()
+    try {
+        owned := ["Atlas : A.T.L.A.S.", "Atlas", "Atlas : Yuletide", "Sailor"]
+        o := QmObbyTask("Atlas", , , , owned)
+        o.s.special := ["Atlas : Yuletide"]
+        shots := []
+        o.io.DefineProp("Shot", {Call: (self) => (shots.Push(1), "C:\shot" shots.Length ".png")})
+        sw := o.t.PutOnSailor(SchedCtx())
+        AssertTrue(sw.ok, "Sailor on")
+        AssertEq(shots.Length, 0, "no screen on a good swap")
+        o.s.hide := ["Atlas"]
+        AssertEq(o.t.PutBack(SchedCtx(), sw), false, "not put back")
+        AssertTrue(QmObbyLogHas(o.logs, "the search box read 'Atlas'"), "the box's text logged")
+        AssertEq(shots.Length, 1, "one screen")
+        AssertTrue(QmObbyLogHas(o.logs, "screen when the aura pick failed saved to"), "its path logged")
+        AssertEq(UiStuck.Total(), 0, "not a stuck search (" UiStuck.Text() ")")
     } finally UiStuck.Reset()
 }
 

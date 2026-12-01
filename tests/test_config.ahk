@@ -137,18 +137,57 @@ Test_Config_ExistingIniNotOverwritten() {
 }
 
 Test_Config_RetiredKeyDropped() {
-    ; "Put my aura back after" (Minions.putBack) removed 2026-11-23: an old
-    ; settings.ini with it on loses it on load and on the next Save
+    ; General.joinButton removed 2026-11-25 (the Join Server link is always
+    ; on): an old settings.ini with it loses it on load and on the next Save
     d := CfgTmpDir()
     try {
         f := FileOpen(d "\settings.ini", "w", "UTF-8-RAW")
-        f.Write("[Minions]`r`nputBack=1`r`nboss=0`r`n")
+        f.Write("[General]`r`njoinButton=0`r`nsellEvery=4`r`n")
         f.Close()
         cfg := Config.Load(d)
-        AssertEq(cfg.Get("Minions.putBack", "gone"), "gone", "retired key dropped")
-        AssertEq(cfg.Get("Minions.boss", 1), 0, "the other keys kept")
+        AssertEq(cfg.Get("General.joinButton", "gone"), "gone", "retired key dropped")
+        AssertEq(cfg.Get("General.sellEvery", 15), 4, "the other keys kept")
         cfg.Save()
-        AssertTrue(!InStr(FileRead(d "\settings.ini", "UTF-8"), "putBack"), "gone from the file after Save")
+        AssertTrue(!InStr(FileRead(d "\settings.ini", "UTF-8"), "joinButton"), "gone from the file after Save")
+    } finally CfgTmpClean(d)
+}
+
+Test_Config_OldHalloweenSettingsLoad() {
+    ; 2026-11-28: the Halloween orb / boss hunting plugin removed. A player's
+    ; settings.ini that still has [Hunting], [Minions], the older [Limited],
+    ; the plugin's switch and "sinister" in a webhook's events loads with no
+    ; error: the old keys are dropped on load and gone after the next Save,
+    ; everything else stays
+    d := CfgTmpDir()
+    try {
+        f := FileOpen(d "\settings.ini", "w", "UTF-8-RAW")
+        f.Write("[General]`r`nsellEvery=4`r`n[Hunting]`r`nbossAlert=1`r`norbAlert=1`r`ncursedRune=1`r`n"
+            . "[Minions]`r`nenabled=1`r`naura=Eden`r`nbigAuras=Equinox,Luminosity`r`n[Limited]`r`nbossAlert=0`r`n"
+            . "[Plugins]`r`nhunting=1`r`nmine=1`r`n"
+            . "[Webhook.1]`r`nname=Main`r`nurl=`r`nmention=`r`nenabled=1`r`nevents=biome,sinister,rare`r`n")
+        f.Close()
+        cfg := Config.Load(d)
+        AssertTrue(!cfg.readFail, "read fine")
+        for k in ["Hunting.bossAlert", "Hunting.orbAlert", "Hunting.cursedRune", "Minions.enabled", "Minions.aura", "Minions.bigAuras", "Limited.bossAlert", "Plugins.hunting"]
+            AssertEq(cfg.Get(k, "gone"), "gone", k " dropped")
+        AssertEq(cfg.Get("General.sellEvery", 15), 4, "the rest kept")
+        AssertEq(cfg.Get("Plugins.mine", 0), 1, "another plugin's switch kept")
+        hooks := cfg.Webhooks()
+        AssertEq(hooks.Length, 1, "the webhook kept")
+        ev := ""
+        for e in hooks[1]["events"]
+            ev .= (ev = "" ? "" : ",") e
+        AssertEq(ev, "biome,rare", "sinister left out of its events")
+        for e in Config.EventTypes
+            AssertTrue(e != "sinister", "no sinister event type")
+        cfg.Save()
+        t := FileRead(d "\settings.ini", "UTF-8")
+        for s in ["[Hunting]", "[Minions]", "[Limited]", "hunting=", "sinister", "bossAlert", "cursedRune"]
+            AssertTrue(!InStr(t, s), s " gone from the file after Save")
+        AssertTrue(InStr(t, "sellEvery=4") && InStr(t, "mine=1"), "the rest written back")
+        defs := Config.IniDefaults()
+        for sec in ["Hunting", "Minions", "Limited"]
+            AssertTrue(!defs.Has(sec), "no [" sec "] default")
     } finally CfgTmpClean(d)
 }
 

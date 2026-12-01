@@ -4,7 +4,6 @@
 #Include %A_LineFile%\..\..\GameLists.ahk
 #Include %A_LineFile%\..\..\PotionSafety.ahk
 #Include %A_LineFile%\..\..\QuestMatch.ahk
-#Include %A_LineFile%\..\..\Plugins.ahk
 ; ---------------------------------------------------------------------------
 ; BiomeItemsTask: uses the biome-changing items from the inventory when their
 ; cooldowns allow: Biome Randomizer, Strange Controller, Biome Selector.
@@ -117,14 +116,6 @@ class BiomeItemsTask {
     ; the Biome Selector's Drives, top to bottom (first word = OCR key)
     static Drives := ["Radiant Star Drive", "Infernal Flame Drive", "Unknown Void Drive", "Corrupt Ruin Drive"
         , "Golden Dune Drive", "Chilling Frost Drive", "Abyss Curse Drive", "Raging Gale Drive", "Angelic Hymn Drive"]
-    ; LIMITED (Halloween 2026, the user): ONE Cursed Rune Fragment when
-    ; GRAVEYARD or PUMPKIN MOON starts (Hunting.cursedRune). The fragment
-    ; starts Blood Rain and is used up, so it skips the one-time check and
-    ; the server cooldown; after a use none is used again until a normal
-    ; biome (the night is over): Blood Rain ending back into GRAVEYARD does
-    ; not spend a second one.
-    static Rune := {key: "cursedRune", name: "Cursed Rune Fragment", word: "cursed", cdMin: 0, mustSay: "", consumable: true}
-    static RuneBiomes := ["GRAVEYARD", "PUMPKIN MOON"]
     static ServerCdMin := 20
     static CdMarginSec := 30
     static MissingRetryMin := 30     ; first hold; doubled per refusal in a row
@@ -215,8 +206,6 @@ class BiomeItemsTask {
         this._holdMs := Map()        ; key -> how long that hold lasts (default MissingRetryMin)
         this._fails := Map()         ; key -> refusals in a row (since its last use)
         this._screenTold := Map()    ; key -> a screen stop was reported (since its last use)
-        this._runeSpent := false     ; a Cursed Rune Fragment was used this night
-        this._state := ""            ; the state CanRun saw last (Run reads its biome)
         this._Load()
     }
 
@@ -241,8 +230,6 @@ class BiomeItemsTask {
                         this._lastUse[it.key] := t
             if (v.Has("lastAny") && (t := at(v["lastAny"])) !== "")
                 this._lastAny := t
-            if v.Has("runeSpent")
-                this._runeSpent := v["runeSpent"] ? true : false
         }
     }
 
@@ -257,8 +244,6 @@ class BiomeItemsTask {
         data := Map("lastUse", lu)
         if (this._lastAny !== "")
             data["lastAny"] := ts(this._lastAny)
-        if this._runeSpent
-            data["runeSpent"] := 1
         try PotionSafety._AtomicWrite(this._path, Json.Stringify(data) "`n")
         catch as err
             this._env.Log("biome items: could not write " this._path ": " err.Message)
@@ -270,8 +255,6 @@ class BiomeItemsTask {
     ; in either read and, for an item with mustSay (the Randomizer), the two
     ; reads agree, are at least DescMinChars long and match mustSay.
     static DescIs(it, a, b) {
-        if (it.HasProp("consumable") && it.consumable)
-            return true                         ; used up by design: no one-time check
         if (BiomeItemsTask.Forbid(a) || BiomeItemsTask.Forbid(b))
             return false
         if (it.mustSay = "")
@@ -290,7 +273,7 @@ class BiomeItemsTask {
     ; The tile names the item: its word in the folded text, or (words of 7+
     ; letters) one letter off, with 0 read as o (live 2026-11-21: 'biome
     ; seleet0rrme' was the Selector: c as e, o as 0; 30 min unused).
-    static TileIs(text, word, consumable := false) {
+    static TileIs(text, word) {
         t := GameLists.Fold(StrReplace(String(text), "0", "o")), w := GameLists.Fold(word)
         hit := (w != "" && InStr(t, w) > 0)
         if (!hit && StrLen(w) >= 7 && StrLen(t) >= StrLen(w)) {
@@ -300,10 +283,10 @@ class BiomeItemsTask {
                     break
                 }
         }
-        return hit && (consumable || !BiomeItemsTask.Forbid(text))
+        return hit && !BiomeItemsTask.Forbid(text)
     }
 
-    _TileIs(text, it) => BiomeItemsTask.TileIs(text, it.word, it.HasProp("consumable") && it.consumable)
+    _TileIs(text, it) => BiomeItemsTask.TileIs(text, it.word)
 
     ; BiomeItems.blacklist (comma list) -> Map of normalised biome names
     static Blacklist(cfg) {
@@ -315,38 +298,11 @@ class BiomeItemsTask {
         return m
     }
 
-    ; A Cursed Rune Fragment is due: Hunting.cursedRune on, GRAVEYARD or
-    ; PUMPKIN MOON up, none used this night, not held. A normal biome ends
-    ; the night (the next GRAVEYARD / PUMPKIN MOON may use one again).
-    _RuneDue(biome) {
-        env := this._env
-        b := Biomes.Norm(biome)
-        if (this._runeSpent && b != "" && Biomes.IsNormal(b)) {
-            this._runeSpent := false
-            this._Save()
-        }
-        if !(IsObject(env.cfg) && env.cfg.Get("Hunting.cursedRune", 0) && Plugins.On(env.cfg, "hunting", 1))   ; the hunting plugin on (Plugins tab)
-            return false
-        ok := false
-        for n in BiomeItemsTask.RuneBiomes
-            ok := ok || (b = n)
-        if (!ok || this._runeSpent)
-            return false
-        k := BiomeItemsTask.Rune.key
-        if (this._missing.Has(k) && env.Now() - this._missing[k]
-            < (this._holdMs.Has(k) ? this._holdMs[k] : BiomeItemsTask.MissingRetryMin * 60000))
-            return false
-        return true
-    }
-
     CanRun(state) {
         env := this._env
-        this._state := state
         if (IsObject(state) && state.HasProp("rareActive") && state.rareActive)
             return false
         biome := (IsObject(state) && state.HasProp("biome")) ? Trim(String(state.biome)) : ""
-        if (this._RuneDue(biome) && this._InvCal() != "")
-            return true                         ; Limited: its own switch, not BiomeItems.enabled
         if !(IsObject(env.cfg) && env.cfg.Get("BiomeItems.enabled", 0))
             return false
         ; overnight review: only rare=1 was refused, so PUMPKIN MOON (an event
@@ -418,9 +374,7 @@ class BiomeItemsTask {
 
     Run(ctx) {
         env := this._env
-        st := this._state
-        biome := (IsObject(st) && st.HasProp("biome")) ? Trim(String(st.biome)) : ""
-        it := this._RuneDue(biome) ? BiomeItemsTask.Rune : this._Ready(env.Now())
+        it := this._Ready(env.Now())
         if !IsObject(it)
             return 0
         c := this._InvCal()
@@ -669,10 +623,7 @@ class BiomeItemsTask {
                 return -1
         }
         env.Log("biome items: used " it.name)
-        if (it.HasProp("consumable") && it.consumable)
-            env.Report("biome", "Cursed Rune Fragment used", "Used one **" it.name "** (Blood Rain). No other one until the next Graveyard / Pumpkin Moon night.", 0x8E44AD)
-        else
-            env.Report("biome", "Biome item used", "Used **" it.name "**. Next one in " BiomeItemsTask.ServerCdMin " min (server cooldown).", 0x5865F2)
+        env.Report("biome", "Biome item used", "Used **" it.name "**. Next one in " BiomeItemsTask.ServerCdMin " min (server cooldown).", 0x5865F2)
         ; the Selector closes itself when the biome changes: waited for here,
         ; not left to the tidy (a preempt still finishes it; a halt not)
         if (sel && this._AfterConfirm(CleanupCtx(ctx)) < 0)
@@ -1395,10 +1346,7 @@ class BiomeItemsTask {
     _Used(it) {
         now := this._env.Now()
         this._lastUse[it.key] := now
-        if (it.HasProp("consumable") && it.consumable)
-            this._runeSpent := true             ; one per night; no server cooldown
-        else
-            this._lastAny := now
+        this._lastAny := now
         for m in [this._missing, this._holdMs, this._fails, this._screenTold]
             if m.Has(it.key)
                 m.Delete(it.key)

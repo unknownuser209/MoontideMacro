@@ -757,8 +757,8 @@ Test_Limbo_InventoryClosedAfterTheTeleport() {
 ; ---- THE LIMBO across restarts (live 2026-11-20 16:16) ----------------------
 ; The crack takes the player to THE LIMBO in the same server (no join in the
 ; Roblox log: the 16:14 crack left only "Workspace.GlobalRolls.Limbo" asset
-; lines), so a Stop + app restart with Limbo off ran quests, the obby and
-; minions in Limbo. inLimbo is kept in a flag with the Roblox session.
+; lines), so a Stop + app restart with Limbo off ran quests and the obby
+; in Limbo. inLimbo is kept in a flag with the Roblox session.
 
 class LmLw extends AppFakeLw {
     __New(key) {

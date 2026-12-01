@@ -90,6 +90,14 @@
 ; ---------------------------------------------------------------------------
 
 class BiomeEvents {
+    ; TAKE OFF ROLLED AURAS ([Auras] unequipRolled=1, default 0; 2026-11-29,
+    ; the owner: the game puts a rolled aura on by itself and its effects lag
+    ; the game). Its Equipped line after its roll event (within RolledOnMs:
+    ; later, the player put it on) names it here; the tidy between tasks
+    ; takes it off (ObbyTask.RolledAuraItem) and clears it.
+    static RolledOnMs := 300000
+    rolledOn := ""
+    _rollAt := Map()                  ; aura key -> A_TickCount of its roll event
     static EveryoneDefault := "DREAMSPACE,GLITCHED,CYBERSPACE"
     static DefaultColor := 0x9B59B6
     static Colors := Map("WINDY", 0x9AE5FF, "RAINY", 0x2E6BD8, "SNOWY", 0xE8F4FF, "SAND STORM", 0xE3A857
@@ -222,8 +230,10 @@ class BiomeEvents {
         if !this.HasOwnProp("_rolled")
             this._rolled := Map()
         this._rolled[k] := false
-        if !test
+        if !test {
             this._HadAdd(name)
+            this._rollAt[k] := A_TickCount
+        }
         d := Auras.Decide(this._cfg, name)
         if (!test && d["clip"] && IsObject(this._state) && HasMethod(this._state, "Bump"))
             try this._state.Bump("rareAuras")
@@ -352,6 +362,11 @@ class BiomeEvents {
             clipped := this._rolled.Delete(k)
             if live
                 this._Log("Aura: " Trim(name) " equipped after its roll (" (clipped ? "clipped at the roll" : "seen at the roll") ")")
+            at := this._rollAt.Has(k) ? this._rollAt.Delete(k) : 0
+            if (live && at && A_TickCount - at <= BiomeEvents.RolledOnMs && this._cfg.Get("Auras.unequipRolled", 0)) {
+                this.rolledOn := Trim(name)
+                this._Log("Aura: " Trim(name) " was put on by the game after its roll: taken off before the next task (less lag)")
+            }
             return
         }
         if !live

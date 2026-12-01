@@ -180,14 +180,14 @@ Test_SetupCheck_Calibration() {
     r := ScFind(res, "calibration")
     AssertEq(r.level, "warn", "needed points missing warns")
     AssertTrue(InStr(r.detail, "3 calibration points"), "only the needed ones counted: " r.detail)
-    AssertTrue(InStr(r.detail, "fisher_buy_button") && InStr(r.detail, "quest_accept") && InStr(r.detail, "chat_rect"), "names them (the chat for merchants / boss alerts)")
+    AssertTrue(InStr(r.detail, "fisher_buy_button") && InStr(r.detail, "quest_accept") && InStr(r.detail, "chat_rect"), "names them (the chat for merchants)")
     AssertTrue(!InStr(r.detail, "selector_confirm") && !InStr(r.detail, "obby_blessing"), "features that are off are not listed")
     ; BiomeItems on too
     cfg := ScCfg(ScLink(), [], Map("BiomeItems.enabled", 1, "Obby.enabled", 1))
     r := ScFind(SetupCheck.Run(cfg, ScProbes(Map("calMissing", () => miss))), "calibration")
     AssertTrue(InStr(r.detail, "5 calibration points"), "BiomeItems and Obby add theirs: " r.detail)
     ; everything needed is there: the rest is only counted
-    cfg := ScCfg(ScLink(), [], Map("Craft.enabled", 0, "quests.enabled", 0, "merchant.enabled", 0, "Hunting.bossAlert", 0))
+    cfg := ScCfg(ScLink(), [], Map("Craft.enabled", 0, "quests.enabled", 0, "merchant.enabled", 0))
     r := ScFind(SetupCheck.Run(cfg, ScProbes(Map("calMissing", () => miss))), "calibration")
     AssertEq(r.level, "info", "nothing needed missing is info")
     AssertTrue(InStr(r.detail, "6 calibration points"), "counts all: " r.detail)
@@ -197,26 +197,27 @@ Test_SetupCheck_Calibration() {
     AssertEq(ScFind(SetupCheck.Run(ScGoodCfg(), ScProbes()), "calibration").level, "ok", "none missing")
 }
 
-; audit 2026-11-20: the inventory (Limbo, merchants, potions, biome items,
-; Cursed Rune), aura storage (obby, hunting) and chat steps count as needed
+; audit 2026-11-20: the inventory (Limbo, merchants, potions, biome items),
+; aura storage (obby) and chat (merchants) steps count as needed. The
+; Halloween hunt's switches (removed 2026-11-28) need nothing any more.
 Test_SetupCheck_InventoryAuraChatNeeded() {
-    off := Map("Craft.enabled", 0, "quests.enabled", 0, "merchant.enabled", 0, "Hunting.bossAlert", 0)
+    off := Map("Craft.enabled", 0, "quests.enabled", 0, "merchant.enabled", 0)
     miss := ["inv_open", "inv_desc_rect", "aura_equip", "chat_rect", "inv_tile2_rect", "inv_count_rect"]
     lvl := (extra) => ScFind(SetupCheck.Run(ScCfg(ScLink(), [], ScMerge(off, extra)), ScProbes(Map("calMissing", () => miss))), "calibration")
     r := lvl(Map())
     AssertEq(r.level, "info", "every feature off: only counted (" r.detail ")")
-    for k in ["Limbo.enabled", "BiomeItems.enabled", "Hunting.cursedRune", "merchant.enabled", "DailyQuests.usePotions"] {
+    for k in ["Limbo.enabled", "BiomeItems.enabled", "merchant.enabled", "DailyQuests.usePotions"] {
         r := lvl(Map(k, 1))
         AssertEq(r.level, "warn", k ": the inventory steps are needed")
         AssertTrue(InStr(r.detail, "inv_open") && InStr(r.detail, "inv_desc_rect") && !InStr(r.detail, "inv_tile2_rect"), k ": " r.detail)
     }
-    for k in ["Obby.enabled", "Minions.enabled"] {
-        r := lvl(Map(k, 1))
-        AssertTrue(r.level = "warn" && InStr(r.detail, "aura_equip"), k ": the aura storage steps (" r.detail ")")
-    }
-    r := lvl(Map("Hunting.bossAlert", 1))
-    AssertTrue(r.level = "warn" && InStr(r.detail, "chat_rect") && !InStr(r.detail, "inv_open"), "boss alert: the chat only (" r.detail ")")
-    ; defaults (merchants and the boss alert on): inventory + chat
+    r := lvl(Map("Obby.enabled", 1))
+    AssertTrue(r.level = "warn" && InStr(r.detail, "aura_equip"), "Obby.enabled: the aura storage steps (" r.detail ")")
+    r := lvl(Map("merchant.enabled", 1))
+    AssertTrue(InStr(r.detail, "chat_rect"), "merchants: the chat too (" r.detail ")")
+    r := lvl(Map("Minions.enabled", 1, "Hunting.bossAlert", 1, "Hunting.orbAlert", 1, "Hunting.cursedRune", 1))
+    AssertEq(r.level, "info", "the old hunting switches need nothing (" r.detail ")")
+    ; defaults (merchants on): inventory + chat
     r := ScFind(SetupCheck.Run(ScCfg(ScLink()), ScProbes(Map("calMissing", () => miss))), "calibration")
     AssertTrue(InStr(r.detail, "inv_open") && InStr(r.detail, "chat_rect") && !InStr(r.detail, "aura_equip"), "defaults: " r.detail)
     ; the preset row: only when the nearest preset is in use

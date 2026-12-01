@@ -2,8 +2,8 @@
 ; Bug hunt 2026-11-27: fishing and obby fixes (fishing-1, fishing-2, obby-1,
 ; obby-2). Helpers come from test_fishing.ahk (FsIO, FsDeps, FsScreen,
 ; FsMakeCfg), test_fishing_repath.ahk (FsHasLog), test_reel.ahk (RlCardIO,
-; RlSim), test_obby.ahk (QmObbyTask, ObStore), test_questmatch.ahk
-; (QmCountMoves) and test_minions.ahk (MnTask).
+; RlSim), test_obby.ahk (QmObbyTask, ObStore) and test_questmatch.ahk
+; (QmCountMoves).
 
 ; ---- fishing-1: the frozen raised card off 2560x1440 -------------------------
 
@@ -146,14 +146,6 @@ Test_FishObbyFix_AlreadySailorAsALogoIsKept() {
     AssertEq(QmCountMoves(o.io, "move 300,300"), 0, "Equip / Unequip never clicked")
     AssertEq(o.s.State().eq, "Sailor", "Sailor kept")
     AssertEq(o.wh.Count("errors"), 0, "no error")
-}
-
-Test_FishObbyFix_MinionsPutBackKeepsTheCombatAuraWornBefore() {
-    m := MnTask([[]], Map("Minions.putBack", 1))
-    m.s.initial := "Eden", m.s.special := ["Eden"], m.s.logo := ["Eden"]
-    m.t._swap._logHint["eden|2"] := 1
-    m.t.Run(SchedCtx())
-    AssertEq(m.s.State().eq, "Eden", "Eden still on after the hunt")
 }
 
 ; ---- obby-2: a halt during the blessing check sends no more input ------------

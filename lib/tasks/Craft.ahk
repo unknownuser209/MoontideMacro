@@ -33,6 +33,11 @@
 ;                    cut-short cauldron run. A cauldron-only run never buys.
 ;                    false when Craft.enabled = 0 and Craft.cauldron = 0
 ;                    (the cauldron runs alone with only it on).
+;                    ON A TIMER (Craft.timer = 1, 2026-11-29, users asked):
+;                    no notification is read; a buy (and a cauldron visit)
+;                    is due every Craft.timerMin minutes (1..1440, else 10),
+;                    counted from Start or the last run / buy. No visit at
+;                    Start.
 ;   t.Run(ctx)       -> number of potions whose confirm was clicked with the shop UI seen.
 ;
 ; SETTINGS (settings.ini [Craft]; defaults in Config.IniDefaults)
@@ -371,6 +376,7 @@ class CraftTask {
         this._leftSpot := false      ; the last Run respawned and did not walk the "back" route to its end
         this._aborts := 0            ; runs in a row that ended early with no stop asked
         this._abortAt := 0           ; env.Now() when the last of them ended
+        this._timerFrom := ""        ; env.Now() of the Start (Craft.timer: the first craft one interval later)
     }
 
     ; A run that ends early on its own (no stop / pause / preempt: a failed
@@ -391,7 +397,8 @@ class CraftTask {
     ; the app was reopened. A latched toast's buy and the last run's time
     ; stay (one toast never buys twice).
     Reset() {
-        this._cauldronDue := true
+        this._cauldronDue := !this._TimerOn()   ; on a timer: the cauldron waits for it too
+        this._timerFrom := this._env.Now()
         this._aborts := 0
         this._abortAt := 0
         this._notifyReadAt := ""
@@ -413,6 +420,16 @@ class CraftTask {
     ; shop (then "Craft cycle") off, 2026-11-19: only both off stops the task.
     _BuyOn() => (IsObject(this._env.cfg) && !this._env.cfg.Get("Craft.enabled", 1)) ? false : true
     _CauldronOn() => (IsObject(this._env.cfg) && this._env.cfg.Get("Craft.cauldron", 0)) ? true : false
+    _TimerOn() => (IsObject(this._env.cfg) && this._env.cfg.Get("Craft.timer", 0)) ? true : false
+
+    ; Craft.timerMin (1..1440, else 10) in ms.
+    _TimerMs() {
+        m := CraftTask.DefaultMinIntervalMin
+        try m := this._env.cfg.Get("Craft.timerMin", CraftTask.DefaultMinIntervalMin)
+        if !(IsInteger(m) && m >= 1 && m <= 1440)
+            m := CraftTask.DefaultMinIntervalMin
+        return Integer(m) * 60000
+    }
 
     CanRun(state) {
         env := this._env
@@ -423,6 +440,23 @@ class CraftTask {
         ; a latched notification's buy (or its retry), a due cauldron visit
         if (this.BuyDue() || (this._CauldronOn() && this._cauldronDue))
             return true
+        if this._TimerOn() {
+            ; on a timer: every timerMin from Start or the last craft, no
+            ; notification read (users asked, 2026-11-29)
+            now := env.Now()
+            if (this._timerFrom = "")
+                this._timerFrom := now
+            base := (this._lastRunAt !== "" && this._lastRunAt > this._timerFrom) ? this._lastRunAt : this._timerFrom
+            if (now - base < this._TimerMs())
+                return false
+            buy := this._BuyOn()
+            this._notified := buy
+            if this._CauldronOn()
+                this._cauldronDue := true
+            env.Log("craft: timer (every " this._TimerMs() // 60000 " min): "
+                . (buy ? "a buy at the Fisher" : "") (buy && this._CauldronOn() ? " and " : "") (this._CauldronOn() ? "a cauldron visit" : ""))
+            return true
+        }
         ; minimum interval after a run / buy: a toast still up (or the next
         ; craft right after) is not a second buy
         if (this._lastRunAt !== "" && env.Now() - this._lastRunAt < this._MinIntervalMs())
@@ -1051,14 +1085,14 @@ class CraftTask {
             if !up
                 return this._NotOpened(ctx, plan, lines, "Captain Flarg's dialog not seen after E; nothing clicked or bought")
             io.MoveTo(a[1], a[2])
-            if !io.Wait(dlg["aGapMs"], ctx)
+            if !io.Wait(Lag.Ms(dlg["aGapMs"]), ctx)
                 return -1
             Loop dlg["aClicks"] {
                 io.ClickHere()
-                if !io.Wait(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"], ctx)
+                if !io.Wait(Lag.Ms(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"]), ctx)
                     return -1
             }
-            if !io.Wait(dlg["bPreMs"], ctx)
+            if !io.Wait(Lag.Ms(dlg["bPreMs"]), ctx)
                 return -1
             if env.BuyPrompt("craft")
                 return this._NotOpened(ctx, plan, lines, "a Roblox purchase prompt came up after the dialog clicks (closed with Esc); nothing bought")
@@ -1123,7 +1157,7 @@ class CraftTask {
             lines.Push(r.line)
             shopSeen += r.ok ? 1 : 0
         }
-        if !io.Wait(c["closePreMs"], ctx)
+        if !io.Wait(Lag.Ms(c["closePreMs"]), ctx)
             return -1
         left := this._CloseShop(ctx, plan, c)
         if (left == -1)

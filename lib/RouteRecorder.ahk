@@ -67,7 +67,7 @@ class RouteRecorder {
     static Key := "F7"
     static Keys := ["w", "a", "s", "d", "Space", "e", "f", "RButton", "Left", "Right", "Up", "Down", "i", "o"]
     static LookMs := 40           ; camera movement is merged into one look step per 40 ms
-    static Names := ["sell_to_fisher", "fisher_to_fishing", "quest_board", "cauldron", "limbo_eden", "obby", "memory_match"]   ; sell_to_fisher: spawn -> Captain Flarg (stop before E); fisher_to_fishing: stand at Flarg -> the fishing spot. Recorded, they replace the shipped sell walks   ; merchants use the teleporter; craft respawns after the cauldron; limbo_eden: Limbo spawn -> Eden; obby / memory_match: no shipped default (the user records them)
+    static Names := ["sell_to_fisher", "fisher_to_fishing", "quest_board", "cauldron", "limbo_eden", "obby", "memory_match"]   ; sell_to_fisher: spawn -> Captain Flarg (stop before E); fisher_to_fishing: stand at Flarg -> the fishing spot. Recorded, they replace the shipped sell walks   ; merchants use the teleporter; craft respawns after the cauldron; limbo_eden: Limbo spawn -> Eden; obby: no shipped default (the user records it); memory_match ships the creator's 2026-11-30 walk (ShippedFor)
     ; The creator's recordings, shipped: Dashboard > Tools "Reset" copies a
     ; route from here back into data\routes.json.
     static DefaultsPath := RegExReplace(A_LineFile, "\\[^\\]*\\[^\\]*$") "\data\default_routes.json"
@@ -217,6 +217,36 @@ class RouteRecorder {
     ; `name` when the player has no `name` (own = "") or still has the
     ; creator's VIP recording it replaces (the same _recorded stamp). A
     ; player's own recording always wins. -> the entry or "".
+    ; The creator's walk shipped at the top of data\default_routes.json
+    ; that replaces an older creator recording ("_replaces": its _recorded
+    ; stamp, or an Array of them; 2026-11-30: Memory Match moved in the
+    ; Ado's Takeover update). An update replaces default_routes.json, never
+    ; routes.json, so it is used while the player has no `name` (own = "")
+    ; or still has that old recording; a player's own recording always
+    ; wins. -> the entry or "".
+    static ShippedFor(name, own, path := "") {
+        path := (path = "") ? RouteRecorder.DefaultsPath : path
+        d := ""
+        try d := Json.Parse(FileRead(path, "UTF-8"))
+        if !(d is Map && d.Has(name) && d[name] is Map && d[name].Has("_replaces"))
+            return ""
+        e := d[name]
+        try {
+            if (Input.ParseRoute(e).Length = 0)
+                return ""
+        } catch Any {
+            return ""
+        }
+        if !IsObject(own)
+            return e
+        stamp := (own is Map && own.Has("_recorded")) ? String(own["_recorded"]) : ""
+        reps := (e["_replaces"] is Array) ? e["_replaces"] : [e["_replaces"]]
+        for s in reps
+            if (stamp != "" && stamp = String(s))
+                return e
+        return ""
+    }
+
     static NonVipFor(name, own, path := "") {
         nv := RouteRecorder.NonVip(name, path)
         if !(nv is Map && nv.Has("_replaces"))

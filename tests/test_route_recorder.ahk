@@ -446,10 +446,71 @@ Test_RouteRec_ShippedNonVipWalks() {
     t := RouteRecorder.NonVip("toShop")
     AssertTrue(IsObject(t) && t[t.Length][1] = "e" && t[t.Length][2] = "up", "toShop ends with E")
     AssertTrue(IsObject(RouteRecorder.NonVip("back")), "back")
-    for name in ["quest_board", "memory_match"] {
+    for name in ["quest_board"] {
         nv := RouteRecorder.NonVip(name)
         AssertTrue(nv is Map && nv.Has("_replaces"), name " names the VIP recording it replaces")
     }
     AssertEq(RouteRecorder.NonVip("quest_board")["_replaces"], def["quest_board"]["_recorded"], "the creator's VIP quest_board")
 }
 
+
+; ---- the creator's walks shipped over an older recording (2026-11-30) -----
+; Memory Match moved (the Ado's Takeover update): the owner recorded the
+; walk again on 2026-11-30 18:56. An update replaces default_routes.json,
+; never routes.json, so the shipped walk names the creator's recording it
+; replaces (_replaces) and is used while the player has none or still has
+; that old one; a player's own recording wins, VIP or not.
+
+RrShippedFile() {
+    d := RrTmp()
+    FileAppend('{"memory_match": {"_recorded": "2026-11-30 18:56", "_replaces": "2026-10-26 23:01", "steps": [["a","down",668],["w","down",0],["a","up",4517],["w","up",0]]}'
+        . ', "quest_board": {"_recorded": "2026-10-26 13:49", "steps": [["w","down",0],["w","up",900]]}}', d "\def.json", "UTF-8")
+    return d
+}
+
+Test_RouteRec_ShippedWalkReplacesTheCreatorsOld() {
+    d := RrShippedFile(), f := d "\def.json"
+    try {
+        old := Map("_recorded", "2026-10-26 23:01", "steps", [["w", "down", 0], ["w", "up", 300]])
+        own := Map("_recorded", "2026-11-28 12:00", "steps", [["w", "down", 0], ["w", "up", 650]])
+        AssertTrue(IsObject(RouteRecorder.ShippedFor("memory_match", "", f)), "none of the player's: the shipped walk")
+        AssertTrue(IsObject(RouteRecorder.ShippedFor("memory_match", old, f)), "the creator's old recording: replaced")
+        AssertEq(RouteRecorder.ShippedFor("memory_match", own, f), "", "the player's own recording wins")
+        AssertEq(RouteRecorder.ShippedFor("quest_board", "", f), "", "no _replaces: never forced")
+        AssertEq(RouteRecorder.ShippedFor("memory_match", "", d "\missing.json"), "", "no file: none")
+    } finally DirDelete(d, true)
+}
+
+Test_RouteRec_TaskEnvRouteShippedWalk() {
+    d := RrShippedFile()
+    keep := RouteRecorder.DefaultsPath
+    RouteRecorder.DefaultsPath := d "\def.json"
+    try {
+        old := Map("_recorded", "2026-10-26 23:01", "steps", [["w", "down", 0], ["w", "up", 300]])
+        own := Map("_recorded", "2026-11-28 12:00", "steps", [["w", "down", 0], ["w", "up", 650]])
+        for vip in [1, 0] {
+            r := TaskEnv({cfg: RrCfg(vip, Map("memory_match", old))}).Route("memory_match")
+            AssertEq(r["steps"][3][3], 4517, "VIP " vip ": the shipped walk over the old one")
+            r := TaskEnv({cfg: RrCfg(vip, Map())}).Route("memory_match")
+            AssertEq(r["steps"][3][3], 4517, "VIP " vip ": none recorded: the shipped walk")
+            r := TaskEnv({cfg: RrCfg(vip, Map("memory_match", own))}).Route("memory_match")
+            AssertEq(r["steps"][2][3], 650, "VIP " vip ": the player's own kept")
+        }
+    } finally {
+        RouteRecorder.DefaultsPath := keep
+        DirDelete(d, true)
+    }
+}
+
+; the real shipped files carry the owner's 2026-11-30 recording
+Test_RouteRec_ShippedMemoryMatchIsTheNewWalk() {
+    def := Json.Parse(FileRead(RouteRecorder.DefaultsPath, "UTF-8"))
+    mm := def["memory_match"]
+    AssertEq(mm["_recorded"], "2026-11-30 18:56", "recorded 2026-11-30")
+    AssertEq(mm["_replaces"], "2026-10-26 23:01", "replaces the creator's old walk")
+    AssertEq(Input.ParseRoute(mm).Length, 4, "four steps")
+    AssertEq(RouteRecorder.NonVip("memory_match"), "", "the old non-VIP walk (to the old board) is gone")
+    root := RegExReplace(A_LineFile, "\\tests\\[^\\]+$", "")
+    routes := Json.Parse(FileRead(root "\data\routes.json", "UTF-8"))
+    AssertTrue(StrCompare(routes["memory_match"]["_recorded"], "2026-11-30 18:56") >= 0, "routes.json ships it (or a newer own one)")
+}

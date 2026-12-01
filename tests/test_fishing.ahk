@@ -712,6 +712,52 @@ Test_Sell_VipFlow() {
     }
 }
 
+; Keep fish (2026-11-29, a user's wish): General.keepFish = 1 never sells.
+; Catches never make a trip due; a re-path (Start, failsafe) still walks
+; past Captain Flarg to the fishing spot, skipping his shop, and a due
+; craft buy still happens there.
+Test_Fishing_KeepFishNeverMakesASellDue() {
+    vals := Map("General.keepFish", "1")
+    cfg := {}
+    cfg.DefineProp("Get", {Call: (self, k, d := "") => vals.Has(k) ? vals[k] : d})
+    st := SchedState()
+    st.fishLoops := 99
+    AssertEq(FishLogic.SellDue(st, cfg), false, "99 catches: no trip")
+    st.needRepath := true
+    AssertEq(FishLogic.SellDue(st, cfg), true, "a re-path still walks")
+    vals["General.keepFish"] := "0"
+    st.needRepath := false
+    AssertEq(FishLogic.SellDue(st, cfg), true, "off: 99 catches sell")
+}
+
+Test_Sell_KeepFishSkipsTheShop() {
+    t := FsMakeCfg()
+    FsScreen.Install()
+    try {
+        t.cfg.Set("General.keepFish", 1)
+        st := SchedState()
+        st.fishLoops := 15, st.needRepath := true, st.startSell := true
+        io := FsIO()
+        FsSellScreen(io, 1)
+        d := FsDeps(io)
+        logs := []
+        d.log := (s) => logs.Push(s)
+        d.afterSell := (ctx) => (io.log.Push("BUY HERE"), 1)
+        SellTask(t.cfg, st, d).Run(SchedCtx())
+        AssertEq(io.Count("click@1289,1264"), 0, "no Open Shop click (nothing sold, even at the start)")
+        AssertTrue(io.IndexOf("BUY HERE") > 0, "a due buy still happens")
+        AssertEq(st.needRepath, false, "back at the fishing spot")
+        AssertEq(st.fishLoops, 0, "the count starts over")
+        found := false
+        for l in logs
+            found := found || InStr(l, "keep fish is on")
+        AssertTrue(found, "logged why")
+    } finally {
+        FsScreen.Restore()
+        FsClean(t.dir)
+    }
+}
+
 ; live 2026-11-10: 77 of 132 trips (walks back after a hunt / the obby)
 ; sold 0 fish but still went through the whole shop
 Test_Sell_NothingCaughtSkipsTheShop() {

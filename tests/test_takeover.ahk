@@ -106,3 +106,20 @@ Test_Takeover_HopHintNamesTheRecordedWalk() {
         FsClean(t.dir)
     }
 }
+
+; The song cards carry the stage picture like any biome (assets\biomes\NAME.png,
+; Japanese file names work; 踊 and うっせぇわ cut from the owner's screenshots of 2026-11-28,
+; ビバリウム and 唱 from 2026-11-29, モンストロ from 2026-11-30: every song has one).
+; The songs without a picture yet send their card without one.
+Test_Takeover_SongCardHasItsPicture() {
+    p := BiomeEvents.Picture("踊")
+    AssertEq(p != "" && FileExist(p) != "", true, "踊 has a picture: " p)
+    AssertEq(InStr(p, "\踊.png") > 0, true, "named after the song: " p)
+    ; the upload name stays plain ASCII (attachment://thumb_... must match it)
+    AssertEq(RegExMatch("thumb_" Webhook._BaseName(p), "^[!-~]+$") > 0, true, "ascii upload name")
+    AssertEq(InStr(BiomeEvents.Picture("うっせぇわ"), "\うっせぇわ.png") > 0, true, "うっせぇわ has a picture")
+    AssertEq(InStr(BiomeEvents.Picture("ビバリウム"), "\ビバリウム.png") > 0, true, "ビバリウム has a picture")
+    AssertEq(InStr(BiomeEvents.Picture("唱"), "\唱.png") > 0, true, "唱 has a picture")
+    AssertEq(InStr(BiomeEvents.Picture("モンストロ"), "\モンストロ.png") > 0, true, "モンストロ has a picture")
+    AssertEq(BiomeEvents.Picture("新時代"), "", "no picture: none sent")
+}

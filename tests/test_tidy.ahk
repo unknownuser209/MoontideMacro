@@ -125,19 +125,19 @@ Test_Tidy_ClosesEachLeftoverAndLogsIt() {
     ; one screen hid another: both closed, in order
     s := TdLeft("Inventory", true, "Quest Board page")
     logs2 := []
-    Tidy.Run("minions", [s.Item()], SchedCtx(), (m) => logs2.Push(m))
+    Tidy.Run("obby", [s.Item()], SchedCtx(), (m) => logs2.Push(m))
     AssertEq(s.closed, 2, "both closed")
-    AssertEq(logs2[2], "tidy after minions: closed the Quest Board page", "the one under it")
+    AssertEq(logs2[2], "tidy after obby: closed the Quest Board page", "the one under it")
 }
 
 Test_Tidy_StillOpenIsLoggedOnce() {
     a := TdLeft("Jock dialog", false)
     logs := []
-    r := Tidy.Run("minions", [a.Item()], SchedCtx(), (m) => logs.Push(m))
+    r := Tidy.Run("obby", [a.Item()], SchedCtx(), (m) => logs.Push(m))
     AssertEq(r.Length, 0, "not closed")
     AssertEq(a.closed, 1, "one try (its close has its own tries)")
     AssertEq(logs.Length, 1, "one line")
-    AssertEq(logs[1], "tidy after minions: the Jock dialog is still open", "exact wording")
+    AssertEq(logs[1], "tidy after obby: the Jock dialog is still open", "exact wording")
 }
 
 Test_Tidy_HaltSkipsItPreemptDoesNot() {
@@ -275,9 +275,9 @@ Test_Tidy_RealFramesSharedScreensClosed() {
     o.t._env.ocrFn := (x, y, w, h, scale := 1) => o.io.Clicks() ? Ocr.ReadFile(world, x, y, w, h, scale)
         : (x >= 680 && y >= 890 && x + w <= 1880 && y + h <= 1350) ? Ocr.ReadFile(path, x - 680, y - 890, w, h, scale) : ""
     logs := []
-    Tidy.Run("minions", [o.t.TidyItem()], SchedCtx(), (m) => logs.Push(m))
+    Tidy.Run("obby", [o.t.TidyItem()], SchedCtx(), (m) => logs.Push(m))
     AssertEq(logs.Length, 1, "jock: one line")
-    AssertEq(logs[1], "tidy after minions: closed the Jock dialog", "jock: wording")
+    AssertEq(logs[1], "tidy after obby: closed the Jock dialog", "jock: wording")
     AssertEq(QmObbyLastMove(o.io), "move " ObbyTask.JockLeave[1] "," ObbyTask.JockLeave[2], "jock: on Leave")
     ; the Quest Board page (crop x 1160.., y 480..): its Exit, never Esc
     o := QmObbyTask("Glock")
@@ -591,7 +591,34 @@ Test_Recovery_Rejoin_TitleScreenClicksPlay() {
 ; wheel down: first person pins the cursor like shift lock, Shift could not
 ; free it and every task was skipped every 7 s for 10 minutes.
 
-class TdFirstPersonIO extends MnLockIO {
+; QmIO with the shift lock hooks (Input.ShiftLock): the cursor is pinned
+; to the screen centre while lock is on, Left Shift's scan code released
+; toggles it (works = false: it does nothing); locked = clicks sent while
+; it was on (they miss the UI). (Moved here from the removed hunt tests.)
+class TdLockIO extends QmIO {
+    lock := false
+    works := true
+    locked := 0
+    free := false                 ; a game screen frees the cursor: the lock reads off
+    pos := {x: 0, y: 0}
+    MouseAt(x, y) {
+        this.log.Push("mouse " x "," y)
+        this.pos := {x: x, y: y}
+    }
+    MousePos() => (this.lock && !this.free) ? {x: 1281, y: 719} : this.pos
+    KeyEvent(keys) {
+        this.log.Push("event " keys)
+        if (keys = "{sc02A up}" && this.works)
+            this.lock := !this.lock
+    }
+    ClickHere() {
+        this.locked += this.lock ? 1 : 0
+        return super.ClickHere()
+    }
+    Wheel(dir, n := 1, gapMs := 25) => this.log.Push("wheel " dir " " n)
+}
+
+class TdFirstPersonIO extends TdLockIO {
     fp := true
     MousePos() => (this.fp || (this.lock && !this.free)) ? {x: 1280, y: 720} : this.pos
     Wheel(dir, n := 1, gapMs := 25) {
@@ -605,7 +632,7 @@ class TdFirstPersonIO extends MnLockIO {
 ; 2026-11-18 08:41): the cursor stays pinned whatever Shift does. The taps
 ; tried must not leave shift lock ON for real (3 taps did: the "Shift lock
 ; gets stuck on" card once the window went)
-class TdWindowPinIO extends MnLockIO {
+class TdWindowPinIO extends TdLockIO {
     MousePos() => {x: 1280, y: 720}
     Wheel(dir, n := 1, gapMs := 25) => this.log.Push("wheel " dir " " n)
 }
@@ -628,7 +655,7 @@ Test_Input_ShiftOffZoomsOutOfFirstPerson() {
     AssertEq(io.lock, false, "shift lock itself left off")
     AssertEq(io.Clicks(), 0, "never a click")
     ; plain shift lock: no zoom
-    io2 := MnLockIO()
+    io2 := TdLockIO()
     io2.lock := true
     AssertTrue(Input.ShiftLock(false, io2), "off by Shift")
     AssertEq(io2.Index("wheel down " Input.FirstPersonOut), 0, "no zoom when Shift worked")

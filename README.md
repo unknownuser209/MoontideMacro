@@ -29,8 +29,6 @@ program; it reads no game memory and sends nothing anywhere you did not set up.)
   **Scale** (Help > Calibrate, next to Windowed) is read from Windows when
   set to Auto; pick yours if it shows the wrong one. Only 100% has been
   tested in game so far.
-- **Be careful:** minion hunting is still very buggy at every size. Keep an
-  eye on it.
 - Nothing to install: the release zip includes `MoontideMacro.exe`. If you
   already have [AutoHotkey v2](https://www.autohotkey.com/), you can run
   `Vesper.ahk` instead.
@@ -154,17 +152,7 @@ The sidebar hubs:
   **Stats** (today, this run and the last 7 days) and the **Log**.
 - **Farming**: Fishing, Crafting, Merchants, Limbo.
 - **Quests & events**: Quests, Obby & Memory, Biome items.
-- **Plugins** (its own hub, below): the Limited tab is now the built-in plugin
-  **Orb & boss hunting** (Plugins > Orb & boss hunting > Settings): Halloween
-  orbs, minions and the Graveyard boss, all your old settings kept. Also
-  there: the **boss
-  message** (when the chat names Sinister S. or Sinister P., your Boss webhook
-  gets a "Sinister S. / P. has spawned" card with a Join Server button for
-  your private server, even with hunting off; it changes to "Sinister S. is
-  dead" when the hunt sees it die), the **orb message** (off by default: the
-  same Boss webhook gets "Typhoon orb has spawned" when the chat names a
-  biome orb) and **one Cursed Rune
-  Fragment per Graveyard / Pumpkin Moon night** (it starts Blood Rain).
+- **Plugins** (its own hub, below): the plugins you add.
 - **Biomes & Potions**: **Biomes** (the rare biome list and the potions used for
   each) and **Potions** (the potion list, unlock, descriptions and safety caps).
 - **Discord & Clips**: Discord, Clips, **Daily summary**, **Remote**. Under
@@ -178,18 +166,13 @@ The sidebar hubs:
 
 ## Plugins
 
-The **Plugins** tab (its own hub in the sidebar) lists every plugin: the built-in ones and each
+The **Plugins** tab (its own hub in the sidebar) lists every plugin: each
 file or folder in the `plugins` folder next to `MoontideMacro.exe`. A plugin
 is switched on and off there, and **Settings** opens its own settings (or
 its own window, for a plugin that has one). A file
 that is not a working plugin gets a row too, with the reason (no header, an
 error in its code, a name the macro already uses...). It never stops the
 macro.
-
-Built in:
-
-- **Orb & boss hunting** (on): what the Limited tab was. Switched off, no
-  hunt, no boss or orb message and no Cursed Rune Fragment.
 
 ### Adding a plugin
 
@@ -250,7 +233,7 @@ folder gets priority 3 to 97 (fishing is 99).
 `this.api`: `Log(text)`, `Get(key [, default])`, `Set(key, value)`, `Save()`,
 `Notify(event, title, text [, color])` (a card to the webhooks with `event`
 ticked: biome, rare, merchant, quests, craft, errors, startstop, potions,
-clips, obby, memorymatch, sinister), `Biome()`, `IsStarted()`, `Dir`, `Id`,
+clips, obby, memorymatch), `Biome()`, `IsStarted()`, `Dir`, `Id`,
 `Name`. For a plugin that sends you to another server: `StopTask()` (the
 running task stops, keys let go), `HoldRejoin(ms)` (auto-rejoin leaves that
 server alone), `BackToPrivate()`, `Repath()`, `RareHere()`, `Pause()`.

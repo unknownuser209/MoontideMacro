@@ -230,7 +230,7 @@ AppTestMake(opts := "") {
         t.be := AppFakeBe()
         d["biomeEvents"] := t.be
     }
-    for k in ["safetyFactory", "logWatchFactory", "calibrate", "recordRoute", "walkRoute", "recordRespawn", "creditsVerify", "splash", "tidyScreen", "sinister"]
+    for k in ["safetyFactory", "logWatchFactory", "calibrate", "recordRoute", "walkRoute", "recordRespawn", "creditsVerify", "splash", "tidyScreen"]
         if o.Has(k)
             d[k] := o[k]
     if o.Has("defaultTasks")
@@ -311,8 +311,9 @@ Test_App_MarkRunCalledAfterRun() {
     AssertEq(t.tasks["fishing"].runs, 1, "fishing ran")
 }
 
-; a running task that Holds (the minions' orb fight) is not preempted by a
-; higher priority task it holds off; one that does not hold is
+; a running task that Holds (a plugin's task; the Halloween hunt's orb
+; fight first) is not preempted by a higher priority task it holds off; one
+; that does not hold is
 class AppFakeHolder extends AppFakeTask {
     hold := true
     Holds(nxt) => this.hold && nxt.name = "quests"
@@ -322,9 +323,9 @@ Test_App_TaskHoldsOffAPreempt() {
     for hold in [true, false] {
         seen := {pre: ""}
         q := AppFakeTask("quests", 5, false)
-        hunt := AppFakeHolder("minions", 6, true, (self, ctx) => (q.can := true, seen.t.clk.t += App.LogPollMs, seen.t.app.Tick(), seen.pre := ctx.IsPreempted()))
+        hunt := AppFakeHolder("obby", 6, true, (self, ctx) => (q.can := true, seen.t.clk.t += App.LogPollMs, seen.t.app.Tick(), seen.pre := ctx.IsPreempted()))
         hunt.hold := hold
-        t := AppTestMake(Map("tasks", Map("minions", hunt, "quests", q)))
+        t := AppTestMake(Map("tasks", Map("obby", hunt, "quests", q)))
         seen.t := t
         t.app.Start()
         t.app.Tick()
@@ -553,15 +554,6 @@ Test_App_RealBiomeEventsNonLiveDoesNotQueue() {
     AssertEq(t.app.potions.CanRun(t.app.state), true, "live rare queues potions")
 }
 
-; MinionsTask's biome dep: the log polled first (no Tick runs mid-task)
-Test_App_BiomeNowPollsTheLog() {
-    t := AppTestMake()
-    t.lw.Push(AppTestEv("biome", "SNOWY", "t1", true))
-    AssertEq(t.app._BiomeNow(), "SNOWY", "read from the log")
-    t.lw.Push(AppTestEv("biome", "PUMPKIN MOON", "t2", true))
-    AssertEq(t.app._BiomeNow(), "PUMPKIN MOON", "the change seen mid-task")
-}
-
 Test_App_PollGuardNoReentry() {
     t := AppTestMake()
     t.app._polling := true
@@ -585,10 +577,9 @@ Test_App_ChatWatchOnlyBetweenTasks() {
     t.app.Tick()
     AssertEq(chat.checks, 1, "not while paused")
     t.cfg.Set("merchant.enabled", 0)
-    t.cfg.Set("Hunting.bossAlert", 0)
     t.app.Resume()
     t.app.Tick()
-    AssertEq(chat.checks, 1, "not when merchants and the boss message are off")
+    AssertEq(chat.checks, 1, "not when merchants are off")
 }
 
 Test_App_ChatFoundNotifiesMerchant() {
@@ -976,57 +967,29 @@ Test_App_LockedSkipsAskForARejoin() {
     AssertEq(fish.runs, 0, "fishing never ran locked")
 }
 
-
-class AppFakeBossReport {
-    __New() {
-        this.spawns := []
-    }
-    Spawn(key, boss := "s") => (this.spawns.Push(boss), true)
-}
-
-; the boss from the chat sends its message with hunting off (2026-11-15)
-Test_App_ChatBossSendsItsMessage() {
-    rep := AppFakeBossReport()
-    t := AppTestMake(Map("sinister", rep))
-    t.app._OnChatBoss("p")
-    AssertEq(rep.spawns.Length, 1, "sent")
-    AssertEq(rep.spawns[1], "p", "P")
-    t.app.cfg.Set("Hunting.bossAlert", "0")
-    t.app._OnChatBoss("s")
-    AssertEq(rep.spawns.Length, 1, "turned off: nothing")
-    t.app.cfg.Set("Hunting.bossAlert", "1")
+; 2026-11-28: Halloween over, the orb / boss hunting plugin removed. The App
+; builds no hunt task and has no built-in plugin; the chat is read for the
+; merchants only (no boss / orb lines), and a settings.ini that still has
+; the old switches on changes none of that.
+Test_App_NoHalloweenHuntLeft() {
+    t := AppTestMake(Map("defaultTasks", 1, "cfgVals", Map("Minions.enabled", 1, "Hunting.bossAlert", 1, "Hunting.orbAlert", 1, "Plugins.hunting", 1)))
+    AssertTrue(!t.app._taskMap.Has("minions"), "no minions task")
+    for name, task in t.app._taskMap
+        AssertTrue(name != "minions" && task.name != "minions", "task " name)
+    for name in App.Order
+        AssertTrue(name != "minions", "not in App.Order")
+    AssertTrue(!App.MovesAway.Has("minions"), "not in App.MovesAway")
+    AssertEq(App.BuiltinPlugins().Length, 0, "no built-in plugin")
+    AssertEq(t.app.plugins.Entries.Length, 0, "the plugin host starts with none")
+    AssertTrue(!t.app.HasOwnProp("sinister") && !t.app.HasOwnProp("clock"), "no boss report, no clock watch")
     t.app.cfg.Set("merchant.enabled", "0")
-    AssertEq(t.app._ChatOn(), true, "merchants off: the chat is still read for the bosses")
-}
-
-; an orb from the chat (2026-11-22, a tester): "<Name> orb has spawned" on the
-; boss report, only with Hunting.orbAlert (off by default)
-Test_App_ChatOrbSendsItsMessageWhenOn() {
-    rep := AppFakeBossReport()
-    t := AppTestMake(Map("sinister", rep))
-    t.app._OnChatOrb("Typhoon")
-    AssertEq(rep.spawns.Length, 0, "off by default: nothing")
-    t.app.cfg.Set("Hunting.orbAlert", "1")
-    t.app._OnChatOrb("Typhoon")
-    AssertEq(rep.spawns.Length, 1, "on: sent")
-    AssertEq(rep.spawns[1], "orb:Typhoon", "as an orb")
-    t.app.cfg.Set("merchant.enabled", "0")
-    t.app.cfg.Set("Hunting.bossAlert", "0")
-    AssertEq(t.app._ChatOn(), true, "merchants and bosses off: the chat is still read for the orbs")
-    t.app.cfg.Set("Hunting.orbAlert", "0")
-    AssertEq(t.app._ChatOn(), false, "all three off: no chat reads")
-}
-
-; 2026-11-15: the boss report was made after the tasks, so building the
-; minions task failed ("Minions task disabled") and hunting only idled
-Test_App_DefaultTasksBuildMinionsWithTheBossReport() {
-    t := AppTestMake(Map("defaultTasks", 1))
-    AssertTrue(t.app._taskMap.Has("minions"), "minions task built")
-    AssertTrue(IsObject(t.app.sinister), "boss report made")
-    AssertTrue(t.app._taskMap["minions"]._sin == t.app.sinister, "the hunt shares the App's boss report")
+    AssertEq(t.app._ChatOn(), false, "merchants off: no chat reads, whatever the old boss / orb switches say")
+    t.app.cfg.Set("merchant.enabled", "1")
+    AssertEq(t.app._ChatOn(), true, "merchants on: the chat is read")
     for l in t.ui.logs
-        AssertTrue(!InStr(l, "Minions task disabled"), "the minions task built: " l)
+        AssertTrue(!InStr(l, "Minions"), "no hunt task tried: " l)
 }
+
 
 ; review: the unlock rejoin skipped the shift lock check, so it does not count
 ; as the lock being gone; merchant lines are ignored while merchants are off

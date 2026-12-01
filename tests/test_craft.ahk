@@ -470,6 +470,54 @@ Test_Craft_ToastBuysConfiguredPotions() {
     AssertEq(m.t.CanRun(SchedState()), false, "not again until the notification")
 }
 
+; Craft on a timer (2026-11-29, users asked): Craft.timer = 1 buys (and
+; visits the cauldron) every Craft.timerMin minutes, counted from Start or
+; the last craft, with no crafted notification read (none calibrated).
+Test_Craft_TimerRunsEveryIntervalWithoutTheToast() {
+    clk := {t: 3000000}
+    m := CrMake(Map("now", () => clk.t, "toast", false, "noNotifyRect", true
+        , "gets", Map("Craft.timer", 1, "Craft.timerMin", 10)))
+    logs := CrLogs(m)
+    m.t.Reset()                                 ; F1
+    AssertEq(m.t.CanRun(SchedState()), false, "not at Start: it waits the interval first")
+    clk.t += 9 * 60000 + 59000
+    AssertEq(m.t.CanRun(SchedState()), false, "9:59 after Start: not yet")
+    clk.t += 1000
+    AssertEq(m.t.CanRun(SchedState()), true, "10 min after Start: due")
+    AssertTrue(CrSaid(logs, "craft: timer"), "logged why")
+    AssertEq(m.t.Run(SchedCtx()), 2, "both potions bought")
+    AssertEq(m.t.CanRun(SchedState()), false, "right after the craft: not due")
+    clk.t += 10 * 60000
+    AssertEq(m.t.CanRun(SchedState()), true, "10 min after the craft: due again")
+    ; the timer off: nothing without the toast (the old way)
+    m2 := CrMake(Map("now", () => clk.t, "toast", false, "noNotifyRect", true))
+    m2.t.Reset()
+    clk.t += 60 * 60000
+    AssertEq(m2.t.CanRun(SchedState()), false, "timer off, no toast: never")
+}
+
+; with the timer the cauldron waits for it too (no visit at Start), then
+; the timer's run does both the Fisher buy and the cauldron
+Test_Craft_TimerCauldronWaitsForTheTimer() {
+    clk := {t: 3000000}
+    m := CrMake(Map("now", () => clk.t, "toast", false, "cauldron", true
+        , "gets", Map("Craft.timer", 1, "Craft.timerMin", 5)))
+    m.t.Reset()
+    AssertEq(m.t.CanRun(SchedState()), false, "no cauldron visit at Start")
+    clk.t += 5 * 60000
+    AssertEq(m.t.CanRun(SchedState()), true, "due after 5 min")
+    AssertEq(m.t.Run(SchedCtx()), 2, "the Fisher buy")
+    AssertTrue(m.io.Idx("down a") > 0, "and the cauldron route walked")
+    ; a bad interval falls back to 10 min
+    m3 := CrMake(Map("now", () => clk.t, "toast", false, "noNotifyRect", true
+        , "gets", Map("Craft.timer", 1, "Craft.timerMin", 0)))
+    m3.t.Reset()
+    clk.t += 9 * 60000
+    AssertEq(m3.t.CanRun(SchedState()), false, "0 min: 10 min applies (9 min: not yet)")
+    clk.t += 60000
+    AssertEq(m3.t.CanRun(SchedState()), true, "10 min: due")
+}
+
 Test_Craft_NotifyTriggersRerun() {
     clk := {t: 1000000}
     m := CrMake(Map("now", () => clk.t))
@@ -1858,7 +1906,7 @@ Test_Craft_BuyHereNothingWithFishShopOff() {
     AssertEq(m.t.BuyHere(SchedCtx()), 0, "buys nothing")
     AssertEq(m.io.log.Length, 0, "no input at all")
     AssertEq(m.t.CanRun(SchedState()), true, "the cauldron is still due as its own task")
-    ; a crafted notification latched during a hunt (minions hold craft, priority 4)
+    ; a crafted notification latched during a long task that holds craft off (priority 4)
     ; is not lost: only a run or a buy clears it
     clk := {t: 1000000}
     m2 := CrMake(Map("now", () => clk.t))

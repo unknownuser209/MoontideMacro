@@ -56,7 +56,7 @@ class FixIt {
         ; lib\tasks\ReelPause.ahk (FishingTask._PauseCheck): at most once an hour
         {key: "reelpause", re: "i)fishing: slow PC: ", n: 1
             , title: "Reels keep pausing on this PC"
-            , fix: "Your PC froze for a moment during several fishing reels, which loses fish. Lower Roblox graphics (Esc > Settings > Graphics Quality), close browsers and other games, turn off recording apps, plug in a laptop.", page: "Check", act: ""}
+            , fix: "Your PC froze for a moment during several fishing reels, which loses fish. Lower Roblox graphics (Esc > Settings > Graphics Quality), close browsers and other games, turn off recording apps, plug in a laptop. If menus and shops also get stuck, turn on Laggy PC mode (Settings).", page: "Check", act: ""}
     ]
 
     __New() {

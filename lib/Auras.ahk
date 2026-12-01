@@ -46,7 +46,7 @@
 
 class Auras {
     ; Until this A_TickCount an "Equipped" aura is the macro's own swap
-    ; (obby / minions), not a roll: no clip (2026-11-01: every hunt clipped
+    ; (the obby's Sailor), not a roll: no clip (2026-11-01: every hunt clipped
     ; Equinox going on and off). Set by ObbyTask around Equip / Unequip,
     ; and for JoinQuietMs after a join (App._OnJoin, RecoveryTask's rejoin):
     ; a fresh client's first "Equipped" line is the aura you already wear

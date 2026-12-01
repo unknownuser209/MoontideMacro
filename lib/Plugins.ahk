@@ -110,8 +110,10 @@ class Plugins {
     static MaxErrors := 3
     static ExternalMinPri := 3
     static ExternalMaxPri := 97
-    ; ids a plugin may not take (sections and pages of the macro itself)
-    static Reserved := ["plugins", "plugin", "general", "hotkeys", "webhook", "minions", "hunting", "limited"]
+    ; ids a plugin may not take (sections and pages of the macro itself;
+    ; "hunting" / "limited": the removed Halloween plugin's, whose switch
+    ; Plugins.hunting is dropped on load, Config.RetiredKeys)
+    static Reserved := ["plugins", "plugin", "general", "hotkeys", "webhook", "hunting", "limited"]
     ; files in plugins\ that are not plugins and get no row
     static Quiet := "i)^(readme.*|.*\.(md|txt|ini|json|png|jpg|ico|wav|log|bak))$"
 

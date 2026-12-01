@@ -644,7 +644,7 @@ class RecoveryTask {
             return false
         }
 
-        deadline := env.Now() + RecoveryTask.WindowWaitMs
+        deadline := env.Now() + Lag.Ms(RecoveryTask.WindowWaitMs)      ; laggy PC mode: longer
         lastTick := env.Now()
         updMs := 0
         updTold := false
@@ -662,8 +662,8 @@ class RecoveryTask {
             lastTick := tick
             if (env.Now() >= deadline) {
                 this._holdUntil := env.Now() + RecoveryTask.RetryMs
-                env.Log("recovery: Roblox window did not appear in 90 s")
-                env.Report("errors", "Recovery failed", "Roblox window did not appear within 90 s")
+                env.Log("recovery: Roblox window did not appear in " Lag.Ms(RecoveryTask.WindowWaitMs) // 1000 " s")
+                env.Report("errors", "Recovery failed", "Roblox window did not appear within " Lag.Ms(RecoveryTask.WindowWaitMs) // 1000 " s")
                 return false
             }
             if !env.Wait(1000, ctx)

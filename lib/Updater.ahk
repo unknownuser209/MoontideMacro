@@ -49,7 +49,7 @@ class Updater {
     ; relative paths (lower case) the updater must never overwrite
     static Protected := ["settings.ini", "data\calibration.json", "data\routes.json", "data\quests.json"
         , "data\merchants.json", "data\potions.json", "data\biomes.json", "data\auras_had.txt"
-        , "data\potion_usage.json", "data\last_biome.txt", "data\minions_routes.json", "data\auras_learnt.json"
+        , "data\potion_usage.json", "data\last_biome.txt", "data\auras_learnt.json"
         , "data\stats.json", "data\summary_last.txt", "data\schedule_state.txt", "data\whatsnew.json"
         , "data\update_skip.txt", "data\aura_hints.json"]
     static WhatsNewFile := "data\whatsnew.json"

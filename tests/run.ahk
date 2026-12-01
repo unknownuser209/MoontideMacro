@@ -52,13 +52,10 @@
 #Include test_credits.ahk
 #Include test_matchlogic.ahk
 #Include test_obby.ahk
-#Include test_minions.ahk
 #Include test_memorymatch.ahk
 #Include test_ghost.ahk
 #Include test_screens.ahk
 #Include test_obby_frames.ahk
-#Include test_orbbeacon.ahk
-#Include test_sinister.ahk
 #Include test_chatguard.ahk
 #Include test_tidy.ahk
 #Include test_dailyquests.ahk
@@ -116,7 +113,6 @@ Out(line) {
 #Include test_fixit.ahk
 #Include test_profiles.ahk
 #Include test_prof.ahk
-#Include test_clockwatch.ahk
 #Include test_idle.ahk
 #Include test_themestore.ahk
 #Include test_layout.ahk
@@ -140,3 +136,6 @@ Out(line) {
 #Include test_plugins_fixes.ahk
 #Include test_craftcfg_fixes.ahk
 #Include test_takeover.ahk
+#Include test_skillaura.ahk
+#Include test_rolledaura.ahk
+#Include test_lag.ahk

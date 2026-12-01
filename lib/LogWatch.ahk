@@ -611,8 +611,9 @@ class LogWatch {
 }
 
 ; ---------------------------------------------------------------------------
-; RespawnTail: tells a respawn of the player's character from the log, for the
-; Minions fight. The game's skill script prints one line per skill when it
+; RespawnTail: tells a respawn of the player's character from the log (made
+; for the Halloween fights, now Input.FastReset's quick respawn: App). The
+; game's skill script prints one line per skill when it
 ; binds them to a new character:
 ;   ...,Info [FLog::CreatorOutput] Taunt function: 0x1af0... false Enum.KeyCode.T Enum.KeyCode.ButtonL1
 ; Measured over the fights of loops L22..L26 (2026-11-05): each of the 9

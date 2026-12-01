@@ -77,14 +77,13 @@ class Sched {
         "dailyquests", 5,
         "obby", 5,
         "memorymatch", 5,
-        "minions", 6,
         "sell", 6,
         "limbo", 98,
         "fishing", 99
     )
     ; Task names blocked while state.rareActive.
     static RareBlocked := Map("merchant", true, "craft", true, "quests", true, "dailyquests", true, "biomeitems", true, "autocal", true
-        , "obby", true, "memorymatch", true, "minions", true)
+        , "obby", true, "memorymatch", true)
     ; Task names that wait for the start sell (state.startSell). Quests and
     ; biome items go BEFORE it (quests, sell, buy, fish: no walk back first).
     static AfterStartSell := Map("craft", true)
