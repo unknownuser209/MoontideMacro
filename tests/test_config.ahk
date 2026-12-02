@@ -273,6 +273,35 @@ Test_Config_MissingOrBadJson_Defaults() {
     } finally CfgTmpClean(d)
 }
 
+Test_Config_RepairsBlankDreamspacePotionDescriptions() {
+    d := CfgTmpDir()
+    try {
+        cfg := Config.Load(d)
+        potions := [Map("id", "Potion of Bound", "name", "Potion of Bound", "desc", " ", "locked", 0, "perBiome", 4)
+            , Map("name", "Heavenly Potion", "desc", "", "locked", 0)
+            , Map("name", "Oblivion Potion", "locked", 1)
+            , Map("name", "Godlike Potion", "desc", "", "locked", 0)
+            , Map("id", "Godlike Potion", "name", "Custom Potion", "desc", "")
+            , Map("name", "Lucky Potion", "desc", "my custom check")]
+        cfg.SetData("potions", Map("potions", potions))
+        cfg.SaveData("potions")
+        path := d "\data\potions.json"
+        saved := FileRead(path, "UTF-8")
+        loaded := Config.Load(d).Data("potions")["potions"]
+        Loop 4
+            AssertTrue(Trim(loaded[A_Index]["desc"]) != "", loaded[A_Index]["name"] " gets an identity check")
+        AssertEq(loaded[1]["perBiome"], 4, "existing cap kept")
+        AssertEq(loaded[3]["locked"], 1, "existing lock kept")
+        AssertEq(loaded[5]["desc"], "", "renamed entry cannot inherit another item's check")
+        AssertEq(loaded[6]["desc"], "my custom check", "custom text kept")
+        AssertEq(FileRead(path, "UTF-8"), saved, "loading leaves the saved profile alone")
+        AssertTrue(PotionSafety.NeverUsePrefixOk("Heavenly Potion", loaded[2]["desc"]), "live description distinguishes Heavenly")
+        AssertTrue(!PotionSafety.NeverUsePrefixOk("Heavenly Potion", "+150,000 Luck"), "legacy II shares the bonus amount")
+    } finally {
+        DirDelete(d, true)
+    }
+}
+
 Test_Config_ShippedDataMatchesDefaults() {
     repo := A_ScriptDir "\.."
     for name in ["biomes", "potions", "quests", "merchants"] {

@@ -368,11 +368,12 @@ class PotionSafety {
     ; Sizemax / Sizemin are not luck potions.
     static NeverUse := ["Heavenly Potion I", "Heavenly Potion II", "Sizemax Potion", "Sizemin Potion"]
 
-    ; In-game description box text of NeverUse potions (as OCR reads it),
-    ; keyed by the NeverUse name. EMPTY until recorded live: while a NeverUse
-    ; name has no entry here, a configured name that is a word prefix of it
-    ; is refused (never_use_prefix, see NeverUsePrefixOk).
-    static NeverUseDesc := Map()
+    ; Inventory text on 2026-12-01. Include an unread suffix on either
+    ; line so a single unsuffixed tag still cannot identify the plain potion.
+    ; Legacy II shares the plain potion's amount, so require both labels.
+    static NeverUseDesc := Map(
+        "Heavenly Potion I", "Gives you [Heavenly I]`n[Heavenly I]: +15,000 Luck | Gives you [Heavenly]`n[Heavenly I]: +15,000 Luck | Gives you [Heavenly I]`n[Heavenly]: +15,000 Luck"
+        , "Heavenly Potion II", "Gives you [Heavenly II]`n[Heavenly II]: +150,000 Luck | Gives you [Heavenly]`n[Heavenly II]: +150,000 Luck | Gives you [Heavenly II]`n[Heavenly]: +150,000 Luck")
 
     ; 2026-10-27 review: the game font often loses a lone trailing "I", so
     ; the "Heavenly Potion I" tile OCRs "Heavenly`nPotion" and matched a
@@ -430,24 +431,44 @@ class PotionSafety {
 
     ; ---- public ------------------------------------------------------------
 
+    ConfigIssue(potion) {
+        if !(potion is String && this._caps.Has(potion))
+            return "unknown"
+        c := this._caps[potion]
+        if (PotionSafety.IsNeverUse(potion) || PotionSafety.IsNeverUse(c.name))
+            return "never_use"
+        if c.locked
+            return "locked"
+        if !PotionSafety.NeverUsePrefixOk(c.name, c.desc)
+            return "never_use_prefix"
+        if (c.desc = "")
+            return "no_desc"
+        if c.descDup
+            return "desc_not_unique"
+        return ""
+    }
+
+    ; Static blockers for a configured rare biome entry. Daily quests have
+    ; their own caps, so these checks belong outside ConfigIssue and Plan.
+    BiomeSetupIssue(potion, wantQty) {
+        if ((issue := this.ConfigIssue(potion)) != "")
+            return issue
+        if (PotionSafety._ParseCount(wantQty) < 1)
+            return "bad_qty"
+        c := this._caps[potion]
+        if (!c.perBiome || !c.perDay || !c.perRun)
+            return !c.perBiome ? "zero_biome" : !c.perDay ? "zero_day" : "zero_run"
+        return ""
+    }
+
     Plan(potion, wantQty, eventKey, ownedCount) {
         if !this._usageOk
             return PotionSafety._R(0, "usage_unreadable")
         if (this._halt != "")
             return PotionSafety._R(0, this._halt)
-        if !(potion is String && this._caps.Has(potion))
-            return PotionSafety._R(0, "unknown")
+        if ((issue := this.ConfigIssue(potion)) != "")
+            return PotionSafety._R(0, issue)
         c := this._caps[potion]
-        if (PotionSafety.IsNeverUse(potion) || PotionSafety.IsNeverUse(c.name))
-            return PotionSafety._R(0, "never_use")
-        if c.locked
-            return PotionSafety._R(0, "locked")
-        if !PotionSafety.NeverUsePrefixOk(c.name, c.desc)
-            return PotionSafety._R(0, "never_use_prefix")
-        if (c.desc = "")
-            return PotionSafety._R(0, "no_desc")
-        if c.descDup
-            return PotionSafety._R(0, "desc_not_unique")
         k := PotionSafety._NormEventKey(eventKey)
         if (k = "")
             return PotionSafety._R(0, "bad_event")

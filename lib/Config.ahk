@@ -620,6 +620,8 @@ class Config {
             result := Config.Defaults(name)
         else if (name = "quests")
             Config._DropRetiredQuests(result), Config._AddMissingQuests(result)
+        if (name = "potions")
+            Config._FillPotionDescriptions(result)
         this.dcache[name] := result
         this.dstat[name] := status
     }
@@ -683,6 +685,26 @@ class Config {
     }
 
     ; ---- built-in data defaults (must match shipped data\*.json) -----------
+
+    ; Inventory text verified for the 2026-12-01 Dreamspace misses. Updaters
+    ; keep the player's potions.json, so repair old blanks in memory as well.
+    static _FillPotionDescriptions(data) {
+        if !(data.Has("potions") && data["potions"] is Array)
+            return
+        checks := Map("Potion of Bound", "Gives you [Binding]"
+            , "Heavenly Potion", "Gives you [Heavenly]`n[Heavenly]: +150,000 Luck"
+            , "Oblivion Potion", "Gives you [Oblivion] status"
+            , "Godlike Potion", "Gives you [Deification]")
+        for p in data["potions"] {
+            if !(p is Map && p.Has("name") && p["name"] is String)
+                continue
+            name := Trim(p["name"])
+            if !checks.Has(name) || (p.Has("id") && !(p["id"] is String && Trim(p["id"]) == name))
+                continue
+            if (!p.Has("desc") || (p["desc"] is String && Trim(p["desc"], " `t`r`n") = ""))
+                p["desc"] := checks[name]
+        }
+    }
 
     static Defaults(name) {
         switch name {

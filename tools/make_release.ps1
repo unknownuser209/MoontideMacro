@@ -37,7 +37,10 @@ $exclude = @(
     '^data/(stats\.json|summary_last\.txt|schedule_state\.txt|update_skip\.txt|whatsnew\.json)$'
 )
 
-$files = @(git ls-files) | Where-Object {
+# file names as they are (2026-11-30: the Ado song pictures have Japanese
+# names; git quoted them with octal escapes and Test-Path threw "Illegal characters")
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$files = @(git -c core.quotepath=off ls-files) | Where-Object {
     $f = $_
     -not ($exclude | Where-Object { $f -match $_ })
 }
@@ -47,12 +50,14 @@ if ($files -notcontains 'Vesper.ahk') { throw 'Vesper.ahk is not tracked; refusi
 # the owner's local settings / data edits must not leak into a release.
 $src = Join-Path ([System.IO.Path]::GetTempPath()) ("moontide_release_" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $src | Out-Null
-$tar = Join-Path $src 'head.tar'
-git archive --format=tar -o $tar HEAD
+# a zip, not a tar: Windows tar.exe read the Japanese file names (UTF-8) in
+# the OEM code page and the song pictures went missing (2026-11-30)
+$headZip = Join-Path ([System.IO.Path]::GetTempPath()) ("moontide_head_" + [guid]::NewGuid().ToString('N') + ".zip")
+git archive --format=zip -o $headZip HEAD
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
-& (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $tar -C $src   # Windows tar (Git Bash puts its own tar first)
-if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
-Remove-Item $tar
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory($headZip, $src)
+Remove-Item $headZip
 
 # What is not released (private\, the owner's file plugins) comes out, as in the public repo
 # (tools\strip_private.py); only files still there are packed.

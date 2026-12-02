@@ -1511,9 +1511,96 @@ PtUsageEvent(r) {
     return u["events"].Has(r.key) ? u["events"][r.key] : 0
 }
 
-; Finding 1: the user owns Heavenly Potion I (never use) but no plain
-; Heavenly Potion. Its tile OCRs "Heavenly`nPotion" (the lone I is lost) and
-; its description has the shared "[Heavenly]".
+Test_Pt_DreamspacePotionDescriptionsAllowUseAndProtectLegacy() {
+    names := ["Potion of Bound", "Heavenly Potion", "Oblivion Potion", "Godlike Potion"]
+    entries := [], list := []
+    for name in names {
+        entries.Push(PtEntry(name, name, ""))
+        list.Push(Map("name", name, "qty", 1))
+    }
+    pc := Map("potions", entries)
+    Config._FillPotionDescriptions(pc)
+    r := PtRig(Map("potCfg", pc, "list", list))
+    try {
+        r.cfg.Data("biomes")["biomes"][2]["name"] := "DREAMSPACE"
+        r.state.biome := "DREAMSPACE"
+        r.game.items.Push(PtItem("Potion of Bound", "Potion of`nBound", "A potion that is so Powerful it got BOUNDED.`nGives you [Binding]", 4))
+        r.game.items.Push(PtItem("Oblivion Potion", "Oblivion`nPotion", "Gives you [Oblivion] status`n[Oblivion]: +600,000 Luck", 3))
+        legacy := r.game.Item("Heavenly Potion II")
+        legacy.ocr := "Heavenly`nPotion"
+        legacy.desc := "Gives you [Heavenly]`n[Heavenly II]: +150,000 Luck for Next 1 Roll"
+        r.task.Queue("DREAMSPACE", r.state.rareTs)
+        r.task.Run(r.ctx)
+        for name in names
+            AssertEq(r.BiomeUses(name), 1, name " used in simulated Dreamspace")
+        AssertEq(r.game.UseClicks(), 4, "only configured potions used")
+        AssertEq(legacy.count, 2, "legacy II untouched even with its tile suffix and first description suffix missing")
+    } finally
+        r.Done()
+}
+
+Test_Pt_CheckRarePotionSetupBeforeTheEvent() {
+    r := PtRig(Map("list", [Map("name", "Lucky Potion", "qty", 1), Map("name", "Unlisted Potion", "qty", 1)]))
+    try {
+        r.task.CheckRareSetup()
+        AssertTrue(PtLogHas(r, "Potions: setup needs attention for GLITCHED / Unlisted Potion"), "reports a configured blocker early")
+        AssertTrue(!PtLogHas(r, "GLITCHED / Lucky Potion"), "ready potion gives no warning")
+        AssertEq(r.game.UseClicks(), 0, "preflight sends no Use clicks")
+    } finally
+        r.Done()
+}
+
+Test_Pt_CheckRarePotionSetupFlagsBadQtyAndZeroCaps() {
+    cfg := PtPotCfg()
+    cfg["potions"][2]["perDay"] := 0
+    r := PtRig(Map("potCfg", cfg, "list", [Map("name", "Lucky Potion", "qty", 0), Map("name", "Speed Potion", "qty", "all")]))
+    try {
+        r.task.CheckRareSetup()
+        AssertTrue(PtLogHas(r, "GLITCHED / Lucky Potion (qty"), "invalid quantity warned before event")
+        AssertTrue(PtLogHas(r, "GLITCHED / Speed Potion (per-day cap is set to zero"), "zero cap warned before event")
+        r.cfg.Data("biomes")["biomes"][2]["rare"] := 0
+        r.task.CheckRareSetup()
+        AssertTrue(PtLogHas(r, "GLITCHED has a potion list but isn't marked rare"), "disabled biome rule warned before event")
+    } finally
+        r.Done()
+}
+
+Test_Pt_DuplicateRareEventKeepsPausedWork() {
+    r := PtRig()
+    try {
+        r.game.onUse := () => (r.game.UseClicks() = 1) ? r.ctx.Pause() : 0
+        r.task.Queue(r.state.biome, r.state.rareTs)
+        r.task.Run(r.ctx)
+        AssertEq(r.game.UseClicks(), 1, "first dose before pause")
+        r.task.Queue(r.state.biome, r.state.rareTs)
+        r.game.onUse := ""
+        r.ctx.Resume()
+        r.task.Run(r.ctx)
+        AssertEq(r.game.UseClicks(), 2, "duplicate keeps remaining dose queued")
+        AssertEq(r.Count("Lucky Potion"), 4, "first potion not repeated")
+        AssertEq(r.Count("Speed Potion"), 4, "second potion used")
+    } finally
+        r.Done()
+}
+
+Test_Pt_RechecksBiomeAndDryRunAfterRecord() {
+    for reason in ["biome_ended", "dry_now_on"] {
+        r := PtRig(Map("safetyClass", PtHookSafety))
+        try {
+            if (reason = "biome_ended")
+                PtHookSafety.afterRecord := () => (r.state.rareActive := false)
+            else
+                PtHookSafety.afterRecord := () => r.cfg.Set("General.dryRun", 1)
+            r.Run()
+            AssertEq(r.game.UseClicks(), 0, reason " prevents Use after reservation")
+            AssertTrue(PtLogHas(r, "[" reason "]"), reason " reported after reservation")
+        } finally
+            r.Done()
+    }
+}
+
+; The user owns Heavenly Potion I (never use) but no plain Heavenly Potion.
+; Tile OCR loses the I, and the configured description is too short.
 Test_Pt_NeverUseHeavenlyIWithLostINeverUsed() {
     cfg := PtPotCfg()
     cfg["potions"].Push(PtEntry("Heavenly Potion", "Heavenly Potion", "[Heavenly]"))

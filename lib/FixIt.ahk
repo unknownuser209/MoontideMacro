@@ -53,6 +53,9 @@ class FixIt {
         {key: "update", re: "i)Update check failed", n: 2
             , title: "Updates cannot be checked"
             , fix: "The macro could not reach GitHub. Check your internet, or download the newest zip from the releases page by hand.", page: "", act: ""},
+        {key: "potionsetup", re: "i)^Potions: setup needs attention for ", n: 1
+            , title: "Some rare biome potions will be skipped"
+            , fix: "The Log shows each biome, potion and reason. Check the potion's lock and identity before leaving the macro running.", page: "Potions", act: ""},
         ; lib\tasks\ReelPause.ahk (FishingTask._PauseCheck): at most once an hour
         {key: "reelpause", re: "i)fishing: slow PC: ", n: 1
             , title: "Reels keep pausing on this PC"

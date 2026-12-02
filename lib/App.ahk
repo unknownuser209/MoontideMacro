@@ -548,6 +548,8 @@ class App {
         if !ok
             return
         p := this.potions
+        if (this._started && !this._idle && HasMethod(p, "CheckRareSetup"))
+            p.CheckRareSetup()
         if (needClose && p.HasOwnProp("_needClose"))
             p._needClose := true                ; the inventory an interrupted run left open
         if (hadPending && IsObject(ev)) {
@@ -667,6 +669,8 @@ class App {
         this.state.obbyIntervalMs := Sched.ObbyIntervalFrom(this.cfg.Get("Obby.intervalMin", 10))
         dry := this._DryRun()
         this.Log("Started. Potion dry run " (dry ? "ON" : "OFF"))
+        if (!this._idle && HasMethod(this.potions, "CheckRareSetup"))
+            this.potions.CheckRareSetup()
         if (IsObject(this.chat) && HasMethod(this.chat, "Rebase"))
             this.chat.Rebase()                  ; a merchant line already in the chat is old
         ; One start message per ENABLED webhook (whatever its event boxes say),

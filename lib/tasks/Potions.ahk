@@ -193,6 +193,9 @@ class PotionsTask {
         "cap_biome", "per-biome cap reached",
         "cap_day", "per-day cap reached",
         "cap_run", "per-run cap reached",
+        "zero_biome", "per-biome cap is set to zero or missing",
+        "zero_day", "per-day cap is set to zero or missing",
+        "zero_run", "per-run cap is set to zero or missing",
         "none_owned", "none owned",
         "ok", "ok",
         ; task reasons
@@ -303,11 +306,42 @@ class PotionsTask {
 
     static _Why(reason) => PotionsTask.ReasonText.Has(reason) ? PotionsTask.ReasonText[reason] : reason
 
+    ; Surface configuration skips before the first rare event of the run.
+    CheckRareSetup() {
+        if this._IsDry()
+            return
+        data := this._cfg.Data("biomes")
+        if !(data is Map && data.Has("biomes") && data["biomes"] is Array)
+            return
+        for b in data["biomes"] {
+            if !(b is Map && b.Has("name") && b["name"] is String)
+                continue
+            biome := Biomes.Find(this._cfg, b["name"])
+            if !biome["rare"] {
+                if biome["potions"].Length
+                    this._Log("Potions: setup needs attention for " b["name"] " has a potion list but isn't marked rare")
+                continue
+            }
+            for entry in biome["potions"] {
+                id := PotionsTask._EntryName(entry)
+                qty := (entry is Map && entry.Has("qty")) ? entry["qty"] : ""
+                issue := (id = "(bad entry)") ? "bad_entry"
+                    : this._safety.BiomeSetupIssue(id, PotionsTask.IsAll(qty) ? PotionsTask.AllMax : qty)
+                if (issue != "")
+                    this._Log("Potions: setup needs attention for " b["name"] " / " id " (" PotionsTask._Why(issue) ")")
+            }
+        }
+    }
+
     ; ---- scheduler contract -------------------------------------------------
 
     Queue(biome, ts) {
-        if IsObject(this._pending)
+        if IsObject(this._pending) {
+            if (!this._pending.HasOwnProp("quest") && this._pending.ts == String(ts)
+                && Biomes.Norm(this._pending.biome) == Biomes.Norm(biome))
+                return
             this._Report(this._pending.biome, "(all)", "skip", "superseded", "", "", "", this._IsDry())
+        }
         this._pending := {biome: String(biome), ts: String(ts)}
     }
 
@@ -748,6 +782,10 @@ class PotionsTask {
             return done("amount_changed")
         }
         ; 8. ONE Use click (_ClickXY: stop + focus check right before it)
+        if !this._BiomeActive(ev)
+            return done(this._Stop(biome, id, "biome_ended", before, dry))
+        if this._IsDry()
+            return done(this._Stop(biome, id, "dry_now_on", before, dry))
         if !this._ClickXY(cal.inv_use.x, cal.inv_use.y, ctx)
             return done(this._Stop(biome, id, "aborted", before, dry))
         return {status: "clicked", stop: "", before: before}
