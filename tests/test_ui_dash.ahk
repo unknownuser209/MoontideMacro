@@ -288,6 +288,50 @@ Test_Dashboard_DryRunToggle() {
     }
 }
 
+Test_Dashboard_DryRunChangesNotifyPotionSetup() {
+    dir := UiDashTmp(), d := ""
+    try {
+        cfg := Config.Load(dir), modes := []
+        d := Dashboard(cfg, Map("potionDryChanged", () => modes.Push(cfg.Get("General.dryRun", 1))))
+        d._confirmDry := () => true
+        d.Ctrl("dryRun1").Flip()
+        AssertEq(modes.Length, 1, "disabling dry run checks the live setup immediately")
+        AssertEq(modes[1], 0, "the check sees the new mode")
+        DirCreate(dir "\settings.ini.tmp")
+        d.Ctrl("dryRun1").Flip()
+        AssertEq(modes.Length, 2, "turning dry run on in memory sends the update even if the file is blocked")
+        AssertEq(modes[2], 1, "the check sees dry run back on")
+        d.Ctrl("dryRun1").Flip()
+        AssertEq(modes.Length, 2, "failed attempt to turn it off does not change the mode")
+    } finally {
+        UiDashClose(d)
+        try DirDelete(dir, true)
+    }
+}
+
+Test_Dashboard_DryRunStaysOnIfTurningItOffCannotBeSaved() {
+    dir := UiDashTmp(), d := ""
+    try {
+        cfg := Config.Load(dir)
+        d := Dashboard(cfg, Map())
+        d._confirmDry := () => true
+        p1 := d.Ctrl("dryRun1"), p2 := d.Ctrl("dryRun2")
+        DirCreate(dir "\settings.ini.tmp")
+        p1.Flip()
+        AssertEq(cfg.Get("General.dryRun", 1), 1, "failed write cannot enable potion use")
+        AssertEq(p1.Value p2.Value, "11", "both controls still show dry run")
+        DirDelete(dir "\settings.ini.tmp")
+        p1.Flip()
+        AssertEq(cfg.Get("General.dryRun", 1), 0, "successful retry enables potion use")
+        DirCreate(dir "\settings.ini.tmp")
+        p2.Flip()
+        AssertEq(cfg.Get("General.dryRun", 1), 1, "turning safety on takes effect even if the write fails")
+    } finally {
+        UiDashClose(d)
+        try DirDelete(dir, true)
+    }
+}
+
 ; Pause buttons read Resume while paused; overlay never activates.
 Test_Ui_PauseRelabelAndOverlayNoActivate() {
     dir := UiDashTmp()
@@ -376,7 +420,8 @@ Test_Dashboard_ToolsRoutesAndTestEvents() {
         for name in RouteRecorder.Names {
             AssertTrue(IsObject(d.Ctrl("routeBtn:" name)), "Record button for " name)
             AssertTrue(IsObject(d.Ctrl("routeTest:" name)), "Test button for " name)
-            AssertEq(d.Ctrl("route:" name).Text, "not recorded", name " starts unrecorded")
+            ; jake_workshop ships the creator's VIP walk (VIP is on in a new settings.ini)
+            AssertEq(d.Ctrl("route:" name).Text, name = "jake_workshop" ? "built-in VIP walk, 20 steps" : "not recorded", name " starts unrecorded")
         }
         d.RecordRoute("cauldron")
         AssertTrue(InStr(d.Ctrl("route:cauldron").Text, "2 steps"), "status refreshed after recording")
@@ -612,10 +657,123 @@ Test_Hubs_EveryPageOnce() {
     AssertEq(Dashboard.Pages[Dashboard.LogPage], "Log", "LogPage is the Log page")
 }
 
-; The two splits: a potion cap on Potions and a biome's potion on Biomes,
-; each page saved on its own, and the data files hold both changes; saving
-; one page never writes the other's unsaved edits. Look holds the theme,
-; language and animations and saves them; Apply saves Look.
+Test_Hubs_PotionDescriptionSavesFromTheDashboard() {
+    dir := UiDashTmp(), d := ""
+    try {
+        cfg := Config.Load(dir)
+        cfg.SetData("potions", Config.Defaults("potions"))
+        cfg.SaveData("potions")
+        changes := [0]
+        d := Dashboard(cfg, Map("potionsChanged", () => changes[1]++))
+        AssertTrue(d.SelectPotion("Warp Potion"), "select a potion with a blank description")
+        edit := d.Ctrl("potionDesc")
+        AssertEq(edit.Type, "Edit", "the dashboard provides an editable field")
+        edit.Value := "Example inventory text"
+        d._PotionDescChanged(edit)
+        AssertTrue(d.SelectPotion("Transcendent Potion"), "switch rows before saving")
+        AssertEq(edit.Value, "", "the other potion has its own description")
+        AssertTrue(d.SavePage("Potions"), "save the description")
+        fresh := Config.Load(dir)
+        p := UiDashFind(fresh.Data("potions")["potions"], "Warp Potion")
+        AssertEq(p["desc"], "Example inventory text", "description persisted")
+        AssertEq(p["locked"], 1, "editing does not unlock the potion")
+        AssertEq(changes[1], 1, "potion verification reloads after saving")
+        AssertTrue(d.SelectPotion("Warp Potion"), "switch back")
+        AssertEq(edit.Value, "Example inventory text", "saved description is visible")
+        edit.Value := "Unsaved text"
+        d._PotionDescChanged(edit)
+        d.RevertPage("Potions")
+        AssertTrue(d.SelectPotion("Warp Potion"), "select after revert")
+        AssertEq(edit.Value, "Example inventory text", "revert restores the saved description")
+    } finally {
+        UiDashClose(d)
+        try DirDelete(dir, true)
+    }
+}
+
+Test_Hubs_FailedPotionWritesDoNotChangeLiveSettings() {
+    dir := UiDashTmp(), d := ""
+    try {
+        cfg := Config.Load(dir)
+        cfg.SetData("potions", Config.Defaults("potions"))
+        cfg.SaveData("potions")
+        changes := [0]
+        d := Dashboard(cfg, Map("potionsChanged", () => changes[1]++))
+        d._confirm := (title, text) => true
+        AssertTrue(d.SelectPotion("Warp Potion"), "select a locked potion")
+        edit := d.Ctrl("potionDesc")
+        edit.Value := "Example inventory text"
+        d._PotionDescChanged(edit)
+        DirCreate(dir "\data\potions.json.tmp")
+        AssertTrue(!d.SavePage("Potions"), "blocked save reports failure")
+        AssertTrue(!d.UnlockSelected(), "blocked unlock reports failure")
+        p := UiDashFind(cfg.Data("potions")["potions"], "Warp Potion")
+        AssertEq(p["desc"], "", "failed save does not apply the description")
+        AssertEq(p["locked"], 1, "failed unlock leaves the live potion locked")
+        AssertEq(changes[1], 0, "failed writes do not reload potion safety")
+        AssertEq(edit.Value, "Example inventory text", "the description can still be retried")
+        DirDelete(dir "\data\potions.json.tmp")
+        AssertTrue(d.SavePage("Potions"), "retry saves the description")
+        AssertTrue(d.UnlockSelected(), "retry unlocks")
+        p := UiDashFind(Config.Load(dir).Data("potions")["potions"], "Warp Potion")
+        AssertEq(p["desc"], "Example inventory text", "description saved")
+        AssertEq(p["locked"], 0, "unlock saved")
+        DirCreate(dir "\data\potions.json.tmp")
+        d.RelockSelected()
+        p := UiDashFind(cfg.Data("potions")["potions"], "Warp Potion")
+        AssertEq(p["locked"], 1, "a failed re-lock still protects the current run")
+        AssertTrue(InStr(d._PageByName("Potions").status.Text, "Not saved"), "failed re-lock is visible on the page")
+        DirDelete(dir "\data\potions.json.tmp")
+        AssertTrue(d.SavePage("Potions"), "Save retries the write")
+        p := UiDashFind(Config.Load(dir).Data("potions")["potions"], "Warp Potion")
+        AssertEq(p["locked"], 1, "re-lock retry is saved")
+    } finally {
+        UiDashClose(d)
+        try DirDelete(dir, true)
+    }
+}
+
+Test_Hubs_PotionAndBiomeSavesDoNotDependOnSettingsIni() {
+    dir := UiDashTmp(), d := ""
+    try {
+        cfg := Config.Load(dir)
+        d := Dashboard(cfg, Map())
+        DirCreate(dir "\settings.ini.tmp")
+        AssertTrue(d.SelectPotion("Warp Potion"), "select potion")
+        edit := d.Ctrl("potionDesc")
+        edit.Value := "Example inventory text"
+        d._PotionDescChanged(edit)
+        AssertTrue(d.SavePage("Potions"), "a blocked settings.ini cannot block the Potions save")
+        AssertTrue(d.SelectBiome("WINDY"), "select biome")
+        d.Ctrl("biomeRare").Flip()
+        AssertTrue(d.SavePage("Biomes & Potions"), "a blocked settings.ini cannot block the Biomes save")
+        fresh := Config.Load(dir)
+        AssertEq(UiDashFind(fresh.Data("potions")["potions"], "Warp Potion")["desc"], "Example inventory text", "description persisted")
+        AssertEq(Biomes.Find(fresh, "WINDY")["rare"], 1, "biome change persisted")
+    } finally {
+        UiDashClose(d)
+        try DirDelete(dir, true)
+    }
+}
+
+Test_Hubs_FailedBiomeSaveDoesNotChangeLiveRules() {
+    dir := UiDashTmp(), d := ""
+    try {
+        cfg := Config.Load(dir)
+        d := Dashboard(cfg, Map())
+        AssertTrue(d.SelectBiome("WINDY"), "select a biome")
+        saved := Biomes.Find(cfg, "WINDY")["rare"]
+        d.Ctrl("biomeRare").Flip()
+        DirCreate(dir "\data\biomes.json.tmp")
+        AssertTrue(!d.SavePage("Biomes & Potions"), "blocked save reports failure")
+        AssertEq(Biomes.Find(cfg, "WINDY")["rare"], saved, "failed save preserves the live rule")
+    } finally {
+        UiDashClose(d)
+        try DirDelete(dir, true)
+    }
+}
+
+; Each page saves its own changes without writing unsaved edits on the other.
 Test_Hubs_SplitsSaveTheSame() {
     dir := UiDashTmp()
     d := ""

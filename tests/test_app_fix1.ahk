@@ -130,6 +130,24 @@ Test_App_RebuildDuringFocusLaunchesCurrentPotions() {
     AssertEq(t.app.potions.runs, 1, "current PotionsTask ran")
 }
 
+Test_App_PotionsSaveAfterSchedulingStillUsesNewSettings() {
+    t := AppTestMake(Map("be", "fake"))
+    t.app.Start()
+    t.app._proxy.Queue("GLITCHED", "ts1")
+    old := t.app.potions
+    t.app._Launch(old)
+    t.cfg.Bump()
+    t.app.OnPotionsChanged()
+    AppTestRunLaunched(t)
+    AssertEq(old.runs, 0, "the scheduled task never runs with the old settings")
+    fresh := t.app.potions
+    AssertTrue(fresh !== old && fresh.CanRun(t.app.state), "the same event waits on the rebuilt task")
+    AssertEq(fresh.pending.ts, "ts1", "still the same event")
+    t.app._Launch(fresh)
+    AppTestRunLaunched(t)
+    AssertEq(fresh.runs, 1, "event runs once with the new settings")
+}
+
 Test_App_LaunchSwapsReplacedPotions() {
     t := AppTestMake(Map("be", "fake"))
     t.app._proxy.Queue("GLITCHED", "ts1")

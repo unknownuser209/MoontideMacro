@@ -33,7 +33,7 @@
 ;   s.NameMatches(ocrText, name)     EXACT on the canonical form (Canon);
 ;                                    false for a never-use tile and for a
 ;                                    name that never_use_prefix refuses
-;   s.DescMatches(ocrText, desc)     canonical desc is a substring of the
+;   s.DescMatches(ocrText, desc [, id])  canonical desc is a substring of the
 ;                                    canonical OCR text (desc "" -> false)
 ;   s.VerifyConsumed(before, after)  true only when before - after = 1
 ;
@@ -629,6 +629,8 @@ class PotionSafety {
         this._usage["events"][k] := 2
         if this._openEvents.Has(k)
             this._openEvents.Delete(k)
+        if this._questCaps.Has(k)
+            this._questCaps.Delete(k)
         try this._Save()
         catch as err {
             this._halt := "usage_write_failed"
@@ -668,9 +670,17 @@ class PotionSafety {
         return this._Count("biome", k, potion)
     }
 
-    DescMatches(ocrText, desc) {
+    DescMatches(ocrText, desc, id := "") {
         d := PotionSafety.Canon(desc)
-        return (d != "" && InStr(PotionSafety.Canon(ocrText), d, true) > 0)
+        read := PotionSafety.Canon(ocrText)
+        if (d != "" && InStr(read, d, true))
+            return true
+        ; At windowed 1080p the Binding token read as Bindin. Require the
+        ; distinctive full opening sentence as well as the clipped token.
+        return id == "Potion of Bound" && d == PotionSafety.Canon("Gives you [Binding]")
+            && this._caps.Has(id) && this._caps[id].name == "Potion of Bound"
+            && (ocrText is String)
+            && RegExMatch(ocrText, "i)\bA\s+potion\s+that\s+is\s+so\s+powerful\s+it\s+got\s+bounded\.?\s+gives\s+you\s+\[bindin\b") > 0
     }
 
     VerifyConsumed(before, after) {
@@ -685,7 +695,7 @@ class PotionSafety {
     ;   (new caps/locks). A new instance would start a new "run", so this
     ;   carries the in-memory state of `old` (an earlier instance of the SAME
     ;   macro run) into this one: per-run counts (the larger of the two per
-    ;   potion), events begun by old and not closed, and old's halt reason
+    ;   potion), open events with their quest caps, and old's halt reason
     ;   (fail closed: a rebuild never clears a halt). Per-biome / per-day
     ;   counts live in the usage file and need no transfer. Call it right
     ;   after construction. Caps and locks stay the NEW config's.
@@ -696,8 +706,11 @@ class PotionSafety {
             if (n > this._RunCount(potion))
                 this._runCounts[potion] := n
         }
-        for k, v in old._openEvents
+        for k, v in old._openEvents {
             this._openEvents[k] := v
+            if old._questCaps.Has(k)
+                this._questCaps[k] := old._questCaps[k]
+        }
         if (this._halt = "" && old._halt != "")
             this._halt := old._halt
         return true

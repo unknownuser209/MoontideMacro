@@ -309,23 +309,27 @@ class BiomeEvents {
             st.Bump("rareBiomes")
         st.rareActive := true
         st.rareTs := ts               ; PotionsTask only acts while this matches its event
-        ; Fake test events never ping (no mention, no @everyone). In a ghost
-        ; server nobody can join: no @everyone, no biome role ping (and no
-        ; Join button).
-        ghost := this._Ghost()
-        this._RareMessage(name, !test, !test && !ghost && this._Everyone(name), (!test && !ghost) ? this._BiomePings(name) : "")
-        if this._cfg.Get("General.sound", 1) {
-            try this._soundFn.Call(this._cfg.Get("General.alertSound", "*48"))
-        }
-        if this._cfg.Get("Medal.onRareBiome", 1) {
-            try this._clip.Trigger("rare")
-        }
         if IsObject(this._potions) {
             try {
                 this._potions.Queue(name, ts)
             } catch Any as e {
                 this._Log("Potions: could not queue (" (e is Error ? e.Message : "error") "); no potion will be used")
             }
+        }
+        ; Fake test events never ping (no mention, no @everyone). In a ghost
+        ; server nobody can join: no @everyone, no biome role ping (and no
+        ; Join button).
+        try {
+            ghost := this._Ghost()
+            this._RareMessage(name, !test, !test && !ghost && this._Everyone(name), (!test && !ghost) ? this._BiomePings(name) : "")
+        } catch {
+            this._Log("Rare biome: could not prepare the Discord alert for " name)
+        }
+        if this._cfg.Get("General.sound", 1) {
+            try this._soundFn.Call(this._cfg.Get("General.alertSound", "*48"))
+        }
+        if this._cfg.Get("Medal.onRareBiome", 1) {
+            try this._clip.Trigger("rare")
         }
     }
 

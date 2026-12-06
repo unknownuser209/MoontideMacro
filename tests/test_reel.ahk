@@ -871,6 +871,16 @@ Test_Reel_CountsCaughtAndGotAway() {
     AssertEq(o.st.fishLoops, 1, "a caught fish is a loop")
 }
 
+Test_Reel_UnreadResultDoesNotCountAsCatch() {
+    logs := ""
+    o := RlRunCard("", &logs)
+    AssertEq(o.r, "ok", "an unread result does not stop fishing")
+    AssertEq(o.st.fishLoops, 0, "an unread result does not advance the sell count")
+    AssertTrue(!o.st.stats.Has("fishCaught") && !o.st.stats.Has("fishFailed"), "neither confirmed outcome counted")
+    AssertEq(o.st.stats["fishUnconfirmed"], 1, "uncertain reel tracked separately")
+    AssertTrue(FsHasLog(logs, "fishing: no catch card seen"), "result timeout logged")
+}
+
 Test_Reel_EndsWhenTheReelCloses() {
     ; reel visible for ~3 s then gone: the catch ends shortly after, not at the 9 s cap
     t := FsMakeCfg()

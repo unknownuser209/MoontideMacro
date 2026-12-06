@@ -571,24 +571,25 @@ class FishingTask {
         if (res = "failed") {
             FishLogic.Bump(this.state, "fishFailed")
             this.deps.log.Call("fishing: the fish got away")
-        } else {
+        } else if (res = "caught") {
             FishLogic.Bump(this.state, "fishCaught")
             this.state.fishLoops += 1
-        }
+        } else
+            FishLogic.Bump(this.state, "fishUnconfirmed")
         this._PauseCheck(res = "failed")
         this.state.repathStreak := 0       ; fishing works: re-walks are not stuck
         this.state.backHops := 0           ; at the spot: no hops for a later lost panel
         this.state.repathRejoin := false   ; and a later stuck streak may rejoin again (SellTask)
         tEnd := now.Call()
-        this.deps.log.Call(Format("fishing: catch {:.1f} s (cast {:.1f}, bite wait {:.1f}, reel {:.1f}, card {:.1f})"
+        this.deps.log.Call(Format("fishing: {} {:.1f} s (cast {:.1f}, bite wait {:.1f}, reel {:.1f}, card {:.1f})", res = "unconfirmed" ? "unconfirmed result" : "catch"
             , (tEnd - tStart) / 1000, (tCast - tStart) / 1000, (tBite - tCast) / 1000, (tReel - tBite) / 1000, (tEnd - tReel) / 1000))
         return "ok"
     }
 
     ; Result card after the reel (io.Ocr): waits for it so the close click
     ; does not land before it shows. "failed" ("Fishing Failed" / "The fish
-    ; is gone..." card) | "caught" ("Fish Caught!" card, or no card read in
-    ; time) | "stopped". No io.Ocr: "caught". Sets _cardSeen (the card read,
+    ; is gone..." card) | "caught" ("Fish Caught!" card) | "unconfirmed"
+    ; (no card read in time) | "stopped". No io.Ocr: "caught" for legacy fakes. Sets _cardSeen (the card read,
     ; not "no catch card seen"): _CloseCard's seen.
     _Result(ctx) {
         io := this.deps.io
@@ -606,7 +607,7 @@ class FishingTask {
             }
             if (waited >= rc["waitMs"]) {
                 this.deps.log.Call("fishing: no catch card seen in " Round(rc["waitMs"] / 1000, 1) " s (read: '" SubStr(RegExReplace(txt, "\s+", " "), 1, 60) "')")
-                return "caught"
+                return "unconfirmed"
             }
             if !io.Wait(rc["pollMs"], ctx)
                 return "stopped"

@@ -163,7 +163,7 @@ FoHaltOnExpand(how) {
     Loop o.io.log.Length - at
         sent += (o.io.log[at + A_Index] = "click" || SubStr(o.io.log[at + A_Index], 1, 5) = "move ") ? 1 : 0
     AssertEq(sent, 0, how ": no move or click after the halt")
-    AssertEq(o.t.Owed(), "Glock", how ": Glock owed to the next run")
+    AssertTrue(IsObject(o.t._owed) && o.t.Owed() = "", how ": temporary Sailor cleanup is owed")
 }
 
 Test_FishObbyFix_HaltDuringBlessingCheckSendsNoClick() {

@@ -32,6 +32,15 @@ AcNear(p, x, y, tol, what) {
 
 AcLine(text, l, t, r, b) => {text: text, x: (l + r) // 2, y: (t + b) // 2, l: l, t: t, r: r, b: b}
 
+Test_AutoCal_WorkshopSelectRecipePlaceholderReadsOnFrames() {
+    h := CraftTask.RecipeHeader
+    for name in ["workshop_open", "workshop_search_typed"] {
+        read := Ocr.ReadFile(AcPath(name), h.x, h.y, h.w, h.h, 2)
+        AssertTrue(CraftTask.RecipeUnselected(read), name ": recipe still unselected after opening or searching")
+    }
+    AssertTrue(!CraftTask.RecipeUnselected("Potion of Bound"), "a recipe title is not the placeholder")
+}
+
 ; ---- which steps are automatic ------------------------------------------------
 
 Test_AutoCal_IsAuto() {
@@ -436,10 +445,10 @@ Test_AutoCal_CraftCauldronCardsAndChecks() {
 Test_AutoCal_CraftCauldronCalibrationStillWins() {
     ; a full calibration whose title box reads: used as before, the screen
     ; is never searched
-    ; (after Add All the screen is read for the Craft button, which has no
-    ; recorded point here: those reads are not counted)
+    ; (once the recipe is open the screen is read for Add All and the Craft
+    ; button, which move with the recipe: those reads are not counted)
     n := 0, m := ""
-    m := CrMake(Map("cauldron", true, "lines", (x, y, w, h, scale := 1) => (n += !m.io.Idx("move 1000,100"), AcWsLines([["Heavenly Potion", "x"]]))))
+    m := CrMake(Map("cauldron", true, "lines", (x, y, w, h, scale := 1) => (n += !m.io.Idx("move 950,140"), AcWsLines([["Heavenly Potion", "x"]]))))
     m.t.Run(SchedCtx())
     AssertTrue(m.io.Idx("move 700,100") > 0 && m.io.Idx("move 950,140") > 0 && m.io.Idx("move 1100,100") > 0, "the recorded search box, card and close")
     AssertEq(m.io.Count("move 2139,357") + m.io.Count("move 2467,242"), 0, "nothing at the places a screen read would give")
@@ -460,7 +469,8 @@ Test_AutoCal_CraftCauldronCalibrationStillWins() {
 Test_AutoCal_CraftCauldronOnTheRealFrame() {
     ; the whole cauldron step against the live frame (search typed, the list
     ; not filtered yet: Fortune Potion I is the first card): the real OCR
-    ; finds the Workshop and every click lands where the user calibrated it
+    ; finds the Workshop and its controls. The frame never changes, so the
+    ; recipe stays unselected and Add All must never be clicked.
     f := AcPath("workshop_search_typed")
     AssertTrue(FileExist(f), "frame exists")
     m := CrMake(Map("cauldron", true, "drop", AcWsDrop(), "gets", Map("Craft.enabled", 0, "Craft.craftTarget", "Fortune Potion I")
@@ -475,7 +485,9 @@ Test_AutoCal_CraftCauldronOnTheRealFrame() {
     iClose := AcClickedNear(io, 2468, 232, 12)                     ; cauldron_close
     AssertTrue(iSearch > 0, "the search box clicked where it is")
     AssertTrue(io.Idx("type Fortune Potion I") > iSearch, "the recipe typed")
-    AssertTrue(iCard > iSearch && iOpen > iCard && iAdd > iOpen && iClose > iAdd, "the card, Open Recipe, Add All, the X: in order, at their places")
+    AssertTrue(iCard > iSearch && iOpen > iCard, "the card and Open Recipe clicked in order, at their places")
+    AssertEq(iAdd, 0, "the unchanged frame still says Select a Recipe")
+    AssertTrue(iClose > iOpen, "closed with its X")
     AssertEq(m.wh.Count("errors"), 0, "no error")
     ; a recipe that is not the first card on this frame: nothing added
     m2 := CrMake(Map("cauldron", true, "drop", AcWsDrop(), "gets", Map("Craft.enabled", 0, "Craft.craftTarget", "Heavenly Potion")

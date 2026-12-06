@@ -213,6 +213,9 @@ class Config {
         ; name lower-cased with non-alphanumerics as "_" (qty_lucky_potion = 3).
         cr["cauldron"] := "0"         ; 1 = also visit Stella's cauldron (needs recorded routes)
         cr["craftTarget"] := ""       ; full potion name typed into the cauldron search box
+        cr["gear"] := "0"             ; 1 = also craft a gear at Jake's Workshop (needs the jake_workshop walk recorded)
+        cr["gearTarget"] := ""        ; gear name typed into Jake's search box ("Luck Glove")
+        cr["switchMin"] := "30"       ; both on: minutes on potions, then on gears, in turn (1..1440)
         d["Craft"] := cr
         h := Config._CIMap()
         h["start"] := "F1"
@@ -461,6 +464,18 @@ class Config {
         Config._WriteText(this.iniPath, out)
     }
 
+    ; A setting that must take effect only after it has been written.
+    SaveSetting(path, value) {
+        part := Config._SplitPath(path)
+        draft := this.Clone()
+        draft.sections := this.sections.Clone()
+        if draft.sections.Has(part[1])
+            draft.sections[part[1]] := draft.sections[part[1]].Clone()
+        draft.Set(path, value)
+        draft.Save()
+        this.Set(path, value)
+    }
+
     ; Reads settings.ini again and forgets the loaded data files (the next
     ; Data() reads them from disk): after Settings > Profiles "Import
     ; everything" wrote new files under this object.
@@ -482,16 +497,37 @@ class Config {
     }
 
     ; Atomic-ish UTF-8 (no BOM) write: temp file then replace.
+    ; "Not saved: Failed" (tester 2026-12-04): the replace failed and the
+    ; dashboard showed FileMove's bare "Failed". A read-only settings.ini (a
+    ; copied or synced folder) or a sync / antivirus handle that blocks
+    ; delete but not write made every Save fail. Now: read-only cleared, the
+    ; replace retried, then the file written in place; a real failure says
+    ; what and why.
     static _WriteText(path, text) {
         tmp := path ".tmp"
         f := FileOpen(tmp, "w", "UTF-8-RAW")
         f.Write(text)
         f.Close()
-        try
-            FileMove(tmp, path, 1)
-        catch as e {
-            try FileDelete(tmp)     ; tmp may hold secrets: never leave it behind
-            throw e
+        try {
+            if InStr(FileExist(path), "R")
+                FileSetAttrib("-R", path)
+        }
+        Loop 3 {
+            try {
+                FileMove(tmp, path, 1)
+                return
+            }
+            Sleep 60
+        }
+        try FileDelete(tmp)         ; tmp may hold secrets: never leave it behind
+        try {
+            f := FileOpen(path, "w", "UTF-8-RAW")
+            f.Write(text)
+            f.Close()
+            return
+        } catch Any as e {
+            name := RegExReplace(path, "^.*\\")
+            throw Error("could not write " name " (" Trim(e.Message) "). Close programs that may hold it, untick Read-only in its Properties, or move the macro folder out of OneDrive / Program Files.")
         }
     }
 
@@ -674,14 +710,16 @@ class Config {
         this.dstat[name] := "ok"
     }
 
-    SaveData(name) {
+    ; Publish a replacement to the cache only after it has been written.
+    SaveData(name, replacement?) {
         Config._CheckName(name)
-        if !this.dcache.Has(name)
-            this._LoadData(name)
+        data := IsSet(replacement) ? replacement : this.Data(name)
+        if !(data is Map)
+            throw TypeError("Config: data must be a Map")
         if !DirExist(this.dataDir)
             DirCreate(this.dataDir)
-        Config._WriteText(this.dataDir "\" name ".json", Json.Stringify(this.dcache[name]) "`n")
-        this.dstat[name] := "ok"
+        Config._WriteText(this.dataDir "\" name ".json", Json.Stringify(data) "`n")
+        this.SetData(name, data)
     }
 
     ; ---- built-in data defaults (must match shipped data\*.json) -----------

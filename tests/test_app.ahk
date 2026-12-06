@@ -488,16 +488,56 @@ Test_App_PotionsChangedRebuildDeferredWhileRunning() {
     AssertEq(t.builds, 2, "idle: rebuilt at once")
     p := t.app.potions
     AssertEq(p.safety.id, 2, "new task holds the new safety")
-    p.runFn := (self, ctx) => (t.cfg.Bump(), t.app.OnPotionsChanged(), self.buildsInside := t.builds)
+    p.runFn := (self, ctx) => (t.app.OnPotionsChanged(), self.stopOnNoChange := ctx.ShouldStop()
+        , t.cfg.Bump(), t.app.OnPotionsChanged(), self.stopOnChange := ctx.ShouldStop(), self.buildsInside := t.builds)
     p.Queue("GLITCHED", "ts1")
     t.app.state.rareActive := true
     t.app.Start()
     t.app.Tick()
     AppTestRunLaunched(t)
     AssertEq(p.runs, 1, "potions ran")
+    AssertTrue(!p.stopOnNoChange, "an unchanged save leaves the active task alone")
+    AssertTrue(p.stopOnChange, "changed settings interrupt before any more potions are used")
     AssertEq(p.buildsInside, 2, "no rebuild while potions running")
     AssertEq(t.builds, 3, "rebuilt when the potion task ended")
     AssertTrue(t.app.potions !== p, "task replaced")
+}
+
+Test_App_PotionSettingsChangeAfterReservationStopsUse() {
+    r := PtRig(Map("safetyClass", PtHookSafety))
+    try {
+        t := AppTestMake()
+        t.app.potions := r.task
+        t.app._running := r.task
+        PtHookSafety.afterRecord := () => (t.cfg.Bump(), t.app.OnPotionsChanged())
+        r.task.Queue(r.state.biome, r.state.rareTs)
+        r.task.Run(t.app.ctx)
+        AssertEq(r.game.UseClicks(), 0, "the old settings cannot spend a reserved potion")
+        AssertTrue(r.task.HasPending(), "the remaining event is kept for the rebuild")
+        AssertEq(r.BiomeUses("Lucky Potion"), 1, "an interrupted reservation is still counted conservatively")
+    } finally
+        r.Done()
+}
+
+Test_App_StopCancelsPausedPotionQuest() {
+    r := PtRig()
+    try {
+        t := AppTestMake()
+        t.app.Start()
+        t.app.potions := r.task
+        AssertTrue(r.task.QueueQuest("Lucky Potion", 2), "quest queued")
+        r.game.onUse := () => r.ctx.Pause()
+        r.task.Run(r.ctx)
+        AssertEq(r.game.UseClicks(), 1, "one use before pausing")
+        AssertTrue(r.task.HasPending(), "paused quest is still queued")
+        key := "QUEST|" r.task._pending.ts
+        AssertTrue(r.safety.IsEventOpen(key), "quest was claimed")
+        t.app.Stop()
+        AssertTrue(!r.task.HasPending(), "Stop clears the queued potion quest")
+        AssertTrue(!r.safety.IsEventOpen(key), "the interrupted claim is closed")
+        AssertTrue(r.task._needClose, "inventory cleanup is still owed")
+    } finally
+        r.Done()
 }
 
 Test_App_PotionsChangedKeepsPendingEvent() {

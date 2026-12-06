@@ -155,10 +155,11 @@ class TaskEnv {
         }
         ; the creator's newer walk over the creator's older one (Memory
         ; Match moved, 2026-11-30); a player's own recording is kept
-        sh := RouteRecorder.ShippedFor(name, (r is Map && r.Has(name)) ? r[name] : "")
+        own := (r is Map && r.Has(name)) ? r[name] : ""
+        sh := RouteRecorder.ShippedFor(name, own, , vip)
         if IsObject(sh)
             return sh
-        if !(r is Map && r.Has(name)) {
+        if (!IsObject(own) || !RouteRecorder.RouteFitsVip(own, vip)) {
             this.Problem("route:" name, "route '" name "' not found in data\routes.json (record it first): skipped")
             return ""
         }

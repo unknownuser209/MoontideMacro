@@ -497,6 +497,19 @@ Test_Pt_LiveFalseNeverTriggers() {
         r.Done()
 }
 
+Test_Pt_RarePotionsQueueEvenWhenAlertFails() {
+    r := PtBioRig()
+    try {
+        r.be.DefineProp("_RareMessage", {Call: (*) => Integer("rare alert failed")})
+        r.be.Handle(PtEv("biome", "GLITCHED", "2026-10-24T10:00:00.000Z", true))
+        AssertEq(r.queued.Length, 1, "an alert failure cannot skip potions")
+        AssertEq(r.queued[1], "GLITCHED|2026-10-24T10:00:00.000Z", "correct active event queued")
+        AssertEq(r.sounds.Length, 1, "the sound still plays")
+        AssertEq(r.clips.Length, 1, "the clip still runs")
+    } finally
+        r.Done()
+}
+
 Test_Pt_LiveRareAlertsAndQueues() {
     r := PtBioRig()
     try {
@@ -1511,6 +1524,44 @@ PtUsageEvent(r) {
     return u["events"].Has(r.key) ? u["events"][r.key] : 0
 }
 
+Test_Pt_ClippedDescriptionCanBeVerifiedAtHigherScale() {
+    for dropped in [false, true] {
+        r := PtRig(Map("list", [Map("name", "Speed Potion", "qty", 1)]))
+        try {
+            if dropped {
+                r.game.selected := r.game.Item("Speed Potion L")
+                r.game.dropTile := 2
+            }
+            r.task._ocrFn := (rect, scale := 2) => PtClippedQuickRoll(r.game, rect, scale)
+            r.Run()
+            AssertEq(r.game.UseClicks(), dropped ? 0 : 1, "higher-scale OCR still needs a proven selection")
+            AssertEq(r.Count("Speed Potion L"), 7, "the sibling must never be used")
+        } finally
+            r.Done()
+    }
+}
+
+PtClippedQuickRoll(game, rect, scale) {
+    read := game.Ocr(rect)
+    return (rect.x = 652 && scale = 2) ? StrReplace(read, "Quick Roll", "Quick Rol") : read
+}
+
+Test_Pt_BoundWithClippedBindingDescription() {
+    cfg := Map("potions", [PtEntry("Potion of Bound", "Potion of Bound", "Gives you [Binding]")])
+    desc := "A potion that is so Powerful it got`nBOUNDED`nGives you`n[Bindin`nLuck for Next 1 Roll`n[Pinding]`n: +50,000"
+    for test in [[desc, 0, 1], [desc, 1, 0], ["Gives you`n[Bindin`nLuck for Next 1 Roll", 0, 0], ["Empty.", 0, 0]] {
+        r := PtRig(Map("potCfg", cfg, "dryRun", test[2], "list", [Map("name", "Potion of Bound", "qty", 1)]))
+        try {
+            r.game.items.Push(PtItem("Potion of Bound", "Potion of`nBound", test[1], 4))
+            r.Run()
+            AssertEq(r.game.UseClicks(), test[3], "only a verified live run clicks Use")
+            if test[2]
+                AssertEq(PtReportCount(r.wh, "would use"), 1, "dry run verifies and reports the potion")
+        } finally
+            r.Done()
+    }
+}
+
 Test_Pt_DreamspacePotionDescriptionsAllowUseAndProtectLegacy() {
     names := ["Potion of Bound", "Heavenly Potion", "Oblivion Potion", "Godlike Potion"]
     entries := [], list := []
@@ -1654,6 +1705,43 @@ Test_Pt_InventoryOpenedAndClosedChecked() {
 
 ; Finding 3: a pause mid-potion left the inventory open and marked the event
 ; done, so the rest of the list was lost and other tasks ran with it open.
+Test_Pt_NewerRareEventClosesTheInterruptedClaim() {
+    r := PtRig()
+    try {
+        r.game.onUse := () => r.ctx.Pause()
+        r.task.Queue(r.state.biome, r.state.rareTs)
+        r.task.Run(r.ctx)
+        AssertTrue(r.safety.IsEventOpen(r.key), "old event was interrupted")
+        r.state.rareTs := "2026-10-24T10:01:00.000Z"
+        r.task.Queue(r.state.biome, r.state.rareTs)
+        AssertEq(PtUsageEvent(r), 2, "the superseded claim is closed")
+        AssertEq(r.task._pending.ts, r.state.rareTs, "the new event remains queued")
+    } finally
+        r.Done()
+}
+
+Test_Pt_ResumedEventClosesWhenPotionRulesWereDisabled() {
+    for change in ["remove list", "disable rare"] {
+        r := PtRig()
+        try {
+            r.game.onUse := () => r.ctx.Pause()
+            r.task.Queue(r.state.biome, r.state.rareTs)
+            r.task.Run(r.ctx)
+            AssertTrue(r.safety.IsEventOpen(r.key), "interrupted event is still open")
+            biome := r.cfg.Data("biomes")["biomes"][2]
+            if (change = "remove list")
+                biome["potions"] := []
+            else
+                biome["rare"] := 0
+            r.ctx.Resume()
+            r.task.Run(r.ctx)
+            AssertEq(r.game.UseClicks(), 1, change ": no further use")
+            AssertEq(PtUsageEvent(r), 2, change ": the previously claimed event is closed")
+        } finally
+            r.Done()
+    }
+}
+
 Test_Pt_PauseRequeuesEventAndClosesFirst() {
     r := PtRig()
     try {

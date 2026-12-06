@@ -68,6 +68,16 @@ Test_RolledAura_TidyTakesItOff() {
     AssertEq(it.up.Call(), "", "nothing more to do")
 }
 
+Test_RolledAura_UnreadableNameUsesOnlyTheWornTile() {
+    o := RaObby()
+    o.s.logo := ["Gargantua"]
+    pending := "Gargantua"
+    it := o.t.RolledAuraItem(() => pending, () => pending := "")
+    AssertTrue(it.close.Call(it.up.Call(), SchedCtx()) > 0, "the game log and Unequip button identify the worn aura")
+    AssertEq(o.s.State().eq, "", "rolled aura off")
+    AssertEq(QmCountMoves(o.io, "move 300,300"), 1, "no other aura equipped to guess its identity")
+}
+
 ; the player put another aura on since the roll: theirs stays on
 Test_RolledAura_OtherAuraOnNowLeftAlone() {
     o := RaObby("Glock")

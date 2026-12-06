@@ -385,6 +385,27 @@ Test_RouteRec_BuiltinSellWalks() {
     AssertEq(RouteRecorder.BuiltinWalk(Map(), "sell_to_fisher", true), "", "no shipped walk: none")
 }
 
+Test_RouteRecorder_ShippedJakeWalkRequiresVip() {
+    own := Map("steps", [["a", "down", 100], ["a", "up", 0]])
+    shipped := RouteRecorder.ShippedFor("jake_workshop", "", , true)
+    AssertTrue(IsObject(shipped) && Input.ParseRoute(shipped).Length > 0, "VIP recording ships with the macro")
+    AssertEq(RouteRecorder.ShippedFor("jake_workshop", "", , false), "", "never supplied as a non-VIP route")
+    AssertEq(RouteRecorder.ShippedFor("jake_workshop", own, , true), "", "player recording wins")
+    AssertTrue(!RouteRecorder.RouteFitsVip(shipped, false), "Reset copies remain VIP only")
+    AssertTrue(RouteRecorder.RouteFitsVip(own, false), "a player's own non-VIP recording remains usable")
+    routes := Map()
+    mode := [1]
+    cfg := {Get: (self, key, default := "") => key = "General.vip" ? mode[1] : default, Data: (self, name) => routes}
+    env := TaskEnv({cfg: cfg})
+    AssertTrue(IsObject(env.Route("jake_workshop")), "crafting uses the shipped VIP walk")
+    mode[1] := 0
+    AssertEq(env.Route("jake_workshop"), "", "crafting does not fall back to VIP without the pass")
+    routes["jake_workshop"] := shipped
+    AssertEq(env.Route("jake_workshop"), "", "a reset copy is still blocked without VIP")
+    routes["jake_workshop"] := own
+    AssertTrue(env.Route("jake_workshop") == own, "crafting uses the player's route without VIP")
+}
+
 ; ---- non-VIP walks shipped in data\default_routes.json (2026-11-25) --------
 
 RrNonVipFile() {

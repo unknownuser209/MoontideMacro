@@ -24,6 +24,24 @@ ScrRead(name, r, scale := 1) {
     return Ocr.ReadFile(ScrPath(name), r.x, r.y, r.w, r.h, scale)
 }
 
+Test_Screens_BoundCheckRejectsOtherInventoryDescriptions() {
+    r := PtRig(Map("potCfg", Map("potions", [PtEntry("Potion of Bound", "Potion of Bound", "Gives you [Binding]")])))
+    try {
+        for size in ["1080", "1440"] {
+            xy := size = "1080" ? "x465_y270" : "x620_y360"
+            path := A_ScriptDir "\screens\inv_crack_selected_" size "_" xy ".png"
+            ; The preset's 648,812 description box, translated into each crop.
+            for scale in [2, 3] {
+                read := size = "1080" ? Ocr.ReadFile(path, 21, 339, 275, 182, scale)
+                    : Ocr.ReadFile(path, 28, 452, 367, 243, scale)
+                AssertTrue(Trim(read) != "", "real inventory frame contains readable text at " size " and " scale "x")
+                AssertTrue(!r.safety.DescMatches(read, "Gives you [Binding]", "Potion of Bound"), "another inventory item is rejected")
+            }
+        }
+    } finally
+        r.Done()
+}
+
 ; The box the merchant reads around a button point.
 ScrButton(pt) {
     b := MerchantTask.ButtonBox
@@ -1020,4 +1038,29 @@ Test_Screens_UiScaleKnow() {
     } finally {
         Screen.Reset(), Screen.dpi := 0
     }
+}
+
+; Live 1366x768 (2026-12-06, a tester's Sailor never found): the result list
+; keeps its scroll through a search, so Sailor's 12 results sat above an
+; empty view. On the real frames the first tile (the 1440p preset's
+; aura_tile_rect 1054,544,77,70 at x0.5333 = 562,290,41,37) shows once the
+; list is at the top and not while it is scrolled (ObbyTask._ScrollTop), and
+; the storage title reads in StorageBox at that size.
+Test_Screens_Aura1366ScrolledListAndTitle() {
+    r := {x: 562, y: 290, w: 41, h: 37}
+    top := MatchFileGrab(ScrPng("storage_1366_sailor_top"))
+    AssertTrue(ObbyTask.TileShown(ScrTilePixels(top, r), r.w, r.h), "tile 1 shows with the list at the top")
+    low := MatchFileGrab(ScrPng("storage_1366_sailor_scrolled"))
+    AssertTrue(!ObbyTask.TileShown(ScrTilePixels(low, r), r.w, r.h), "no tile 1 while the list is scrolled down")
+    r12 := {x: 562 + 3 * 58, y: 290 + 59, w: 41, h: 37}         ; Sailor: result 12 (row 2, column 4)
+    AssertTrue(ObbyTask.TileShown(ScrTilePixels(top, r12), r12.w, r12.h), "result 12 (Sailor) shows")
+    try {
+        Screen.SetClient(0, 0, 1366, 768)
+        b := ObbyTask.StorageBox
+        for f in ["storage_1366_open", "storage_1366_sailor_top", "storage_1366_sailor_scrolled"] {
+            t := Ocr.ReadFile(ScrPng(f), 1146 + b.dx, 490 + b.dy, b.w, b.h, 1)
+            t2 := Ocr.ReadFile(ScrPng(f), 1146 + b.dx, 490 + b.dy, b.w, b.h, 2)
+            AssertTrue(RegExMatch(t, ObbyTask.StorageRe) || RegExMatch(t2, ObbyTask.StorageRe), f ": the storage title reads ('" t "' / '" t2 "')")
+        }
+    } finally Screen.Reset()
 }

@@ -802,6 +802,28 @@ Test_Safety_StatusEventOpenUsedInEvent() {
 ; 2026-11-17: a daily quest "Use 10 Lucky Potion" is an event capped at the
 ; uses it still needs, not at the biome caps; its uses leave the biome
 ; day/run caps alone; QuestMax a day over all quests; locked stays refused
+Test_Safety_QuestCapSurvivesSettingsReload() {
+    d := SafetyTempDir(), key := "QUEST|reload"
+    try {
+        cfg := SafetyLuckyCfg(1, 3, 3), path := d "\usage.json"
+        before := SafetyNew(cfg, path)
+        AssertTrue(before.BeginQuest(key, 3), "quest started")
+        before.Record("Lucky Potion", key)
+        after := SafetyNew(cfg, path)
+        AssertTrue(after.TransferRunCountsFrom(before), "settings reloaded during the quest")
+        AssertEq(after.Plan("Lucky Potion", 5, key, 50).qty, 2, "quest can use its remaining two doses")
+        Loop 2
+            after.Record("Lucky Potion", key)
+        AssertEq(after.Plan("Lucky Potion", 1, key, 50).reason, "cap_quest", "the same cap stays in force")
+        after.MarkEventDone(key)
+        AssertTrue(!after._questCaps.Has(key), "finished quest cap released")
+        biome := "GLITCHED|test"
+        AssertTrue(after.BeginEvent(biome), "biome started")
+        AssertEq(after.Plan("Lucky Potion", 1, biome, 50).qty, 1, "quest doses do not drain the biome day cap")
+    } finally
+        SafetyCleanup(d)
+}
+
 Test_Safety_QuestEventOwnCap() {
     d := SafetyTempDir()
     try {

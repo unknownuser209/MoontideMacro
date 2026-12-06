@@ -304,6 +304,7 @@ class CraftTask {
     ; never the result list on the right. Read at 1x, then 2x.
     static CraftBox := {right: 900, up: 500, down: 450}
     static CraftScales := [1, 2]
+    static RecipeHeader := {x: 40, y: 286, w: 650, h: 150}
     ; the word through the game-font fold (a as o, G for C, ! / l as i):
     ; 'Craft', 'Croft', 'CRAFT', 'Craft!', 'Cratt', 'Craff', '(raft',
     ; 'Grafl', 'Cr aft'; never 'Crafted' (the toast), 'Crafting', 'Auto',
@@ -348,6 +349,15 @@ class CraftTask {
         return first
     }
     static StellaSeen(t) => RegExMatch(String(t), CraftTask.StellaRe) > 0 || GameText.StartsWord(t, "stel")
+    ; Jake's dialog: his name in the same place as Stella's (stella_dialog),
+    ; read 'Joke' in the game font
+    static JakeSeen(t) => GameText.StartsWord(t, "jake")
+    static DefaultSwitchMin := 30
+    ; Jake's dialog buttons ([Open] / [Who are you?] / [Leave], 2026-12-05
+    ; screenshot: [Open] at about 870,1258): the row read for [Open]
+    ; ('Dpen' in the game font)
+    static JakeOpenBox := {x: 400, y: 1100, w: 1760, h: 340}
+    static JakeOpenRe := "^[odq]pen$"
     static CraftInts := ["dialog.aClicks", "dialog.aGapMs", "dialog.aAfterMs", "dialog.bPreMs"
         , "dialog.bAfterMs", "stepMs", "closePreMs", "closeMoveMs", "closePostMs"]
     static CameraInts := ["wheelUp", "wheelDown", "wheelGapMs", "pauseMs", "afterMs"]
@@ -419,7 +429,33 @@ class CraftTask {
     ; part its own (Craft.cauldron). The cauldron never ran with the Fish
     ; shop (then "Craft cycle") off, 2026-11-19: only both off stops the task.
     _BuyOn() => (IsObject(this._env.cfg) && !this._env.cfg.Get("Craft.enabled", 1)) ? false : true
-    _CauldronOn() => (IsObject(this._env.cfg) && this._env.cfg.Get("Craft.cauldron", 0)) ? true : false
+    ; a workshop visit: Stella's cauldron (potions, Craft.cauldron) or Jake's
+    ; Workshop (gears, Craft.gear); both on: they take turns (_Station)
+    _CauldronOn() => this._StellaOn() || this._GearOn()
+    _StellaOn() => (IsObject(this._env.cfg) && this._env.cfg.Get("Craft.cauldron", 0)) ? true : false
+    _GearOn() => (IsObject(this._env.cfg) && this._env.cfg.Get("Craft.gear", 0)) ? true : false
+
+    ; Craft.switchMin (1..1440, else 30) in ms.
+    _SwitchMs() {
+        m := CraftTask.DefaultSwitchMin
+        try m := this._env.cfg.Get("Craft.switchMin", CraftTask.DefaultSwitchMin)
+        if !(IsInteger(m) && m >= 1 && m <= 1440)
+            m := CraftTask.DefaultSwitchMin
+        return Integer(m) * 60000
+    }
+
+    ; Which workshop a visit now goes to: "stella", "jake" or "" (none on).
+    ; Both on: potions for switchMin from Start, then gears for switchMin,
+    ; and so on (users asked, 2026-12-05).
+    _Station() {
+        st := this._StellaOn(), g := this._GearOn()
+        if !(st && g)
+            return g ? "jake" : st ? "stella" : ""
+        now := this._env.Now()
+        if (this._timerFrom = "")
+            this._timerFrom := now
+        return Mod((now - this._timerFrom) // this._SwitchMs(), 2) ? "jake" : "stella"
+    }
     _TimerOn() => (IsObject(this._env.cfg) && this._env.cfg.Get("Craft.timer", 0)) ? true : false
 
     ; Craft.timerMin (1..1440, else 10) in ms.
@@ -655,7 +691,7 @@ class CraftTask {
     _Plan() {
         env := this._env
         plan := {buy: false, items: [], qtyPt: "", confPt: "", toShop: "", back: "", coords: ""
-            , cauldron: false, cpts: Map(), cRoute: "", cReturn: "", target: ""}
+            , cauldron: false, cpts: Map(), cRoute: "", cReturn: "", target: "", station: "", wsName: "Stella's Workshop"}
         if !IsObject(env.cfg) {
             env.Problem("craft:cfg", "craft: no config bound: skipped")
             return plan
@@ -736,12 +772,17 @@ class CraftTask {
 
     _PlanCauldron(plan) {
         env := this._env
-        if !env.cfg.Get("Craft.cauldron", 0)
+        station := this._Station()
+        if (station = "")
             return
+        jake := station = "jake"
         ok := true
-        target := Trim(String(env.cfg.Get("Craft.craftTarget", "")))
+        target := Trim(String(env.cfg.Get(jake ? "Craft.gearTarget" : "Craft.craftTarget", "")))
         if (target = "") {
-            env.Problem("craft:target", "craft: cauldron step skipped, [Craft] craftTarget is empty")
+            if jake
+                env.Problem("craft:gearTarget", "craft: Jake's Workshop skipped, no gear is typed in (Crafting page)")
+            else
+                env.Problem("craft:target", "craft: cauldron step skipped, [Craft] craftTarget is empty")
             ok := false
         }
         for id in CraftTask.CauldronIds {
@@ -759,12 +800,14 @@ class CraftTask {
             if IsObject(r)
                 plan.cpts[id] := r
         }
-        route := this._NonEmptyRoute("cauldron")
+        route := this._NonEmptyRoute(jake ? "jake_workshop" : "cauldron")
         if !IsObject(route)
             ok := false
         if !ok
             return
         plan.cauldron := true
+        plan.station := station
+        plan.wsName := jake ? "Jake's Workshop" : "Stella's Workshop"
         plan.target := target
         plan.search := GameLists.SearchName(target)
         plan.hint := GameLists.DescHint(target)
@@ -1727,6 +1770,10 @@ class CraftTask {
             n := norm(line)
             if (n = "")
                 continue
+            ; a gear card at Jake's: "[T-I] Luck Glove [Right]" (2026-12-05
+            ; screenshots): the tier and the hand are not part of the name
+            if RegExMatch(n, "^t (i{1,3}|iv|v|\d) ")
+                n := RegExReplace(RegExReplace(n, "^t (i{1,3}|iv|v|\d) "), " (right|ieft)$")
             return n = t                    ; the title is the first non-empty line
         }
         return false
@@ -1767,7 +1814,8 @@ class CraftTask {
         t := this._GuiText(ws.gui)
         if !CraftTask.WorkshopUp(t)
             return ""
-        if (IsObject(gui) && !CraftTask.WorkshopUp(this._guiRead))
+        ; (Jake's window is not what cauldron_gui was recorded on)
+        if (IsObject(gui) && !CraftTask.WorkshopUp(this._guiRead) && plan.station != "jake")
             CalHealth.Fail("cauldron_gui", "Stella's Workshop title did not read in it; the window was found elsewhere on screen", gui)
         this._guiRead := t
         p := Map("cauldron_gui", ws.gui, "cauldron_search", ws.search, "cauldron_close", ws.close
@@ -1776,7 +1824,7 @@ class CraftTask {
             , "cauldron_craft", c.Has("cauldron_craft") ? c["cauldron_craft"] : "", "auto", ws)
         if !this._wsTold {
             this._wsTold := true
-            env.Log("craft: Stella's Workshop found on screen (its title at " ws.title.x "," ws.title.y "): the search box, the result cards, Open Recipe and its X are placed from it"
+            env.Log("craft: " plan.wsName " found on screen (its title at " ws.title.x "," ws.title.y "): the search box, the result cards, Open Recipe and its X are placed from it"
                 . (IsObject(gui) ? " (the calibrated title box did not read it)" : ""))
         }
         this._ws := p
@@ -1832,7 +1880,9 @@ class CraftTask {
     ; and a click on an empty spot can go through into the world (live
     ; 2026-11-02). The prompt guard runs after it.
     ; -> 1 clicked | 0 refused or a prompt came up (logged) | -1 stopped
-    _CauldronClick(ctx, gui, pt, what) {
+    _CauldronClick(ctx, gui, pt, what, addAll := false) {
+        if ctx.ShouldStop()
+            return -1
         env := this._env
         why := env.Unsafe("craft")
         if (why = "" && !CraftTask.WorkshopUp(this._GuiText(gui)))
@@ -1841,10 +1891,48 @@ class CraftTask {
             env.Log("craft: " what " not clicked: " why)
             return 0
         }
+        if ctx.ShouldStop()
+            return -1
+        ; Add All can auto craft. If this visit is interrupted after the
+        ; click, repeating it could add or craft a second time.
+        if addAll
+            this._cauldronDue := false
         env.Click(pt)
         if !env.Wait(CraftTask.SettleMs, ctx)
             return -1
         return env.BuyPrompt("craft") ? 0 : 1
+    }
+
+    ; A real missed click leaves "Select a Recipe" in the left panel even
+    ; though the workshop title and the search result are still on screen.
+    static RecipeUnselected(text) => GameText.Has(text, "Select a Recipe")
+
+    _OpenSelectedRecipe(plan, p, card, ctx) {
+        env := this._env
+        gui := p["cauldron_gui"], open := p["cauldron_open_recipe"]
+        if !IsObject(open) {
+            env.Log("craft: Open Recipe not clicked: it was not found on screen and is not calibrated")
+            return 0
+        }
+        h := CraftTask.RecipeHeader
+        Loop 2 {
+            if (A_Index = 2) {
+                env.Log("craft: recipe stayed unselected, checking the result again")
+                card := this._FindCard(plan, p, &read)
+                if !IsObject(card)
+                    return 0
+            }
+            r := this._CauldronClick(ctx, gui, {x: card.x + card.w // 2, y: card.y + card.h // 2}, "the result card")
+            if (r < 1)
+                return r
+            r := this._CauldronClick(ctx, gui, open, "cauldron_open_recipe")
+            if (r < 1)
+                return r
+            if !CraftTask.RecipeUnselected((env.ocrFn)(h.x, h.y, h.w, h.h, 2))
+                return 1
+        }
+        env.Log("craft: recipe stayed unselected after retry; Add All and Craft skipped")
+        return 0
     }
 
     ; Where to click Craft, or "": the recorded cauldron_craft first, else
@@ -1891,6 +1979,66 @@ class CraftTask {
             }
             if IsObject(best) {
                 env.Log("craft: the Craft button found on screen at " best.x "," best.y " (read '" Trim(best.text) "')")
+                return {x: best.x, y: best.y}
+            }
+        }
+        return ""
+    }
+
+    ; Add All sits under the recipe's ingredient list, so it moves with the
+    ; recipe (tester 2026-12-04, 1920x1080: Heavenly Potion's longer list put
+    ; it under the recorded point, "it just misses the button by going above
+    ; it"). Looked for by its words (Add All / Add Everything through the
+    ; game-font fold: 'oddoii', 'oddeperythins') in a box around the recorded
+    ; point, never as far as the Workshop's title; the line nearest the
+    ; recorded point; 1x, then 2x. -> {x, y} or "" (the recorded point is
+    ; clicked as before).
+    static AddBox := {side: 450, up: 250, down: 450}
+    static AddWordRe := "^o[dc][dcio]{0,3}(oi{1,2}|eperyth?ins?)$"
+    static AddSearchBox(p) {
+        add := p.Has("cauldron_add_all") ? p["cauldron_add_all"] : ""
+        if !IsObject(add)
+            return ""
+        gui := p.Has("cauldron_gui") ? p["cauldron_gui"] : ""
+        b := CraftTask.AddBox
+        x0 := Max(0, add.x - b.side), x1 := Min(Screen.DesignW, add.x + b.side)
+        if (IsObject(gui) && gui.x > add.x + 50)
+            x1 := Min(x1, gui.x - 20)
+        y0 := Max(0, add.y - b.up), y1 := Min(Screen.DesignH, add.y + b.down)
+        return {x: x0, y: y0, w: x1 - x0, h: y1 - y0}
+    }
+
+    ; Jake's dialog [Open] button, found by its word in JakeOpenBox, 1x then
+    ; 2x. -> {x, y} or ""
+    _FindJakeOpen() {
+        env := this._env
+        b := CraftTask.JakeOpenBox
+        for sc in CraftTask.CraftScales
+            for L in env.Lines(b, sc)
+                if (L.x >= b.x && L.x <= b.x + b.w && L.y >= b.y && L.y <= b.y + b.h
+                    && RegExMatch(GameText.Fold(L.text), CraftTask.JakeOpenRe))
+                    return {x: L.x, y: L.y}
+        return ""
+    }
+
+    _FindAddAll(p) {
+        env := this._env
+        box := CraftTask.AddSearchBox(p)
+        if !IsObject(box)
+            return ""
+        add := p["cauldron_add_all"]
+        for sc in CraftTask.CraftScales {
+            best := "", bestD := ""
+            for L in env.Lines(box, sc) {
+                if (L.x < box.x || L.x > box.x + box.w || L.y < box.y || L.y > box.y + box.h
+                    || !RegExMatch(GameText.Fold(L.text), CraftTask.AddWordRe))
+                    continue
+                d := (L.x - add.x) ** 2 + (L.y - add.y) ** 2
+                if (!IsObject(best) || d < bestD)
+                    best := L, bestD := d
+            }
+            if IsObject(best) {
+                env.Log("craft: Add All found on screen at " best.x "," best.y " (read '" Trim(best.text) "')")
                 return {x: best.x, y: best.y}
             }
         }
@@ -1947,25 +2095,39 @@ class CraftTask {
     _CauldronSteps(ctx, plan, lines) {
         env := this._env
         io := env.io
-        if !this._WalkToCauldron(ctx, plan.cRoute)
+        jake := plan.station = "jake"
+        ws := plan.wsName
+        if jake {
+            ; Jake stands on the island: no portal
+            env.Log("craft: to Jake's Workshop for " plan.target (this._StellaOn() ? " (gears now, potions again in turn)" : ""))
+            if !Input.PlayRoute(plan.cRoute, ctx, io)
+                return false
+        } else if !this._WalkToCauldron(ctx, plan.cRoute)
             return false
         this._wsTold := false
         p := "", gt := ""
-        stellaR := env.cal.Rect("stella_dialog")      ; optional: no missing-step report
+        stellaR := env.cal.Rect("stella_dialog")      ; optional: no missing-step report (Jake's name sits there too)
         opened := false
         Loop CraftTask.GuiTries {
             if ctx.ShouldStop()
                 return false
-            Input.Key(CraftTask.OpenKey, 80, io)
+            ; Stella's cauldron opens on F; Jake is talked to (E), then his [Open]
+            Input.Key(jake ? "e" : CraftTask.OpenKey, 80, io)
             if !env.Wait(CraftTask.GuiOpenMs, ctx)
                 return false
             waited := CraftTask.GuiOpenMs
+            clickedOpen := false
             Loop {
                 p := this._Workshop(plan)        ; calibrated, or found on screen
                 gt := this._guiRead
                 if IsObject(p) {
                     opened := true
                     break
+                }
+                if (jake && !clickedOpen && IsObject(op := this._FindJakeOpen())) {
+                    clickedOpen := true
+                    env.Log("craft: Jake's [Open] clicked at " op.x "," op.y)
+                    env.Click(op)
                 }
                 if (waited >= CraftTask.GuiWaitMs)
                     break
@@ -1978,12 +2140,12 @@ class CraftTask {
             ; Esc only when Stella's dialog is recognised by her name (Esc with
             ; nothing open opens the Roblox menu).
             st := IsObject(stellaR) ? String((env.ocrFn)(stellaR.x, stellaR.y, stellaR.w, stellaR.h)) : ""
-            stella := CraftTask.StellaSeen(st)
+            stella := jake ? CraftTask.JakeSeen(st) : CraftTask.StellaSeen(st)
             ; what the title box and her name box read, for the next look at
             ; why it did not open (no frame of her window yet)
             reads := " (title read: '" SubStr(Trim(RegExReplace(gt, "\s+", " ")), 1, 40) "'" (IsObject(stellaR) ? ", name read: '" SubStr(Trim(RegExReplace(st, "\s+", " ")), 1, 30) "'" : "") ")"
             if stella {
-                env.Log("craft: cauldron GUI not open (attempt " A_Index "/" CraftTask.GuiTries "), Stella's dialog seen: Esc" reads)
+                env.Log("craft: " (jake ? "Jake's Workshop" : "cauldron GUI") " not open (attempt " A_Index "/" CraftTask.GuiTries "), " (jake ? "Jake's" : "Stella's") " dialog seen: Esc" reads)
                 Input.Key("Esc", 80, io)
                 if !env.Wait(CraftTask.EscMs, ctx)
                     return false
@@ -2036,21 +2198,26 @@ class CraftTask {
                     return false
                 return Input.ResetToSpawn(ctx, io)
             }
-            r := this._CauldronClick(ctx, gui, {x: card.x + card.w // 2, y: card.y + card.h // 2}, "the result card")
-            for id in ["cauldron_open_recipe", "cauldron_add_all"] {
-                if (r < 1)
-                    break
-                if !IsObject(p[id]) {           ; "Open Recipe" did not read and is not recorded
-                    env.Log("craft: " id " not clicked: it was not found on screen and is not calibrated")
-                    r := 0
-                    break
+            r := this._OpenSelectedRecipe(plan, p, card, ctx)
+            if (r > 0) {
+                add := p["cauldron_add_all"]
+                if IsObject(found := this._FindAddAll(p)) {
+                    p := p.Clone()
+                    p["cauldron_add_all"] := add := found    ; Craft search follows Add All
                 }
-                r := this._CauldronClick(ctx, gui, p[id], id)
+                if IsObject(add)
+                    r := this._CauldronClick(ctx, gui, add, "cauldron_add_all", true)
+                else {
+                    env.Log("craft: Add All not clicked: it was not found on screen and is not calibrated")
+                    r := 0
+                }
             }
             if (r < 0)
                 return false
             if (r = 0) {
-                lines.Push("cauldron: " plan.target " found, but Stella's Workshop went away (or a purchase prompt came up): stopped before Add All was confirmed")
+                lines.Push((jake ? "Jake's Workshop: " : "cauldron: ") plan.target " found, but stopped before Add All was confirmed")
+                if (this._CauldronClick(ctx, gui, p["cauldron_close"], "cauldron_close") < 0)
+                    return false
                 return Input.ResetToSpawn(ctx, io)
             }
             ; Add All clicked: Craft (just in case auto craft did not), then
@@ -2065,7 +2232,7 @@ class CraftTask {
                 if r
                     done := "Open Recipe, Add All and Craft"
                 else
-                    why := "; Craft not clicked (Stella's Workshop went away or a purchase prompt came up)"
+                    why := "; Craft not clicked (" ws " went away or a purchase prompt came up)"
             } else {
                 shot := HasMethod(io, "Shot") ? io.Shot() : ""
                 env.Log("craft: the Craft button was not found on screen (and is not calibrated): not clicked")
@@ -2075,9 +2242,10 @@ class CraftTask {
             }
             if (this._CauldronClick(ctx, gui, p["cauldron_close"], "cauldron_close") < 0)
                 return false
-            lines.Push("cauldron: opened (Stella's Workshop seen), " plan.target " found, clicked " done " (contents not verified)" why)
+            lines.Push((jake ? "Jake's Workshop: opened (" : "cauldron: opened (") ws " seen), " plan.target " found, clicked " done " (contents not verified)" why)
         } else {
-            msg := "cauldron GUI did not open after " CraftTask.GuiTries " tries (Stella's dialog?); nothing crafted"
+            msg := jake ? "Jake's Workshop did not open after " CraftTask.GuiTries " tries (his dialog's [Open] not found?); nothing crafted"
+                : "cauldron GUI did not open after " CraftTask.GuiTries " tries (Stella's dialog?); nothing crafted"
             shot := HasMethod(io, "Shot") ? io.Shot() : ""
             if (shot != "")
                 env.Log("craft: screen where the cauldron did not open saved to " shot)

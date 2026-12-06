@@ -55,6 +55,7 @@ class ObStore {
         this.lag := 0                ; name panel reads after each click that still show the aura selected before
         this.logLag := 0             ; aura (log) reads after each change that still name the aura before
         this._lagAt := -1, this._lagN := 0
+        this.scrolled := false       ; the result list is scrolled down (a search keeps it there: empty view) until a wheel up
     }
     Results(search, tab := "regular") {
         out := []
@@ -86,9 +87,12 @@ class ObStore {
         daily := this.daily, dailyCloses := 0, typed := false
         quest := this.quest, questCloses := 0
         hist := [], before := ""
+        scrolled := this.scrolled
         for e in this.io.log {
             if (e = "down Esc")
                 prompt := prompt && this.promptStuck
+            else if (SubStr(e, 1, 9) = "wheel up " && open)
+                scrolled := false
             else if (e = "down Backspace")
                 search := SubStr(search, 1, StrLen(search) - 1)
             else if (e = "down Delete")                 ; only sent after Home: the caret at the start
@@ -105,7 +109,7 @@ class ObStore {
                 xy := StrSplit(last, ",")
                 k := (xy.Length = 2) ? this.TileAt(xy[1] - 100, xy[2] - 25) : 0
                 if k {
-                    r := this.Results(search, tab)
+                    r := scrolled ? [] : this.Results(search, tab)
                     before := selected
                     selected := (open && k <= r.Length) ? r[k] : ""
                     ; like live 2026-11-02: an empty slot lets the click
@@ -135,14 +139,14 @@ class ObStore {
                 }
             }
         }
-        return {search: search, selected: selected, eq: eq, open: open, expanded: expanded, coll: coll, tab: tab, prompt: prompt, daily: daily, quest: quest, hist: hist, before: before}
+        return {scrolled: scrolled, search: search, selected: selected, eq: eq, open: open, expanded: expanded, coll: coll, tab: tab, prompt: prompt, daily: daily, quest: quest, hist: hist, before: before}
     }
     ; pixels of a tile rect: an aura's bright name where the results have
     ; one, the dim world behind the panel elsewhere
     Rect(x, y, w, h) {
         s := this.State()
         k := this.TileAt(x, y)
-        lit := (s.open && k && k <= this.Results(s.search, s.tab).Length) ? 1 : 0
+        lit := (s.open && !s.scrolled && k && k <= this.Results(s.search, s.tab).Length) ? 1 : 0
         key := w "," h "," lit
         if !this._px.Has(key) {
             px := []
@@ -319,13 +323,13 @@ Test_Obby_Eligibility() {
 
 ; ---- the Sailor swap ----------------------------------------------------------
 
-Test_Obby_EquipsSailorAndPutsTheOldAuraBack() {
+Test_Obby_EquipsSailorAndUnequipsItAfterward() {
     o := QmObbyTask("Glock")
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
-    AssertEq(o.s.State().eq, "Glock", "Glock equipped again")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped after the run")
     iRoute := QmObbyFirst(o.io, "down w")
     AssertTrue(QmObbyFirst(o.io, "type S") > 0 && QmObbyFirst(o.io, "type S") < iRoute, "Sailor searched before the route")
-    AssertTrue(QmObbyLast(o.io, "type G") > iRoute, "Glock searched after the route")
+    AssertEq(QmObbyLast(o.io, "type G"), 0, "previous aura never searched")
     AssertEq(QmObbyDowns(o.io, "w"), 1, "route played once")
     AssertEq(o.wh.Count("obby"), 1, "obby webhook")
     AssertEq(o.wh.Count("errors"), 0, "no error")
@@ -374,7 +378,7 @@ Test_Obby_ClosesAuraCollectionsLeftOpen() {
     o := QmObbyTask("Glock")
     o.s.coll := true
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
-    AssertEq(o.s.State().eq, "Glock", "Glock equipped again")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     iClose := QmObbyFirst(o.io, "move 525,158")
     AssertTrue(iClose > 0 && iClose < QmObbyFirst(o.io, "type S"), "closed before the Sailor search")
     AssertTrue(QmObbyLogHas(o.logs, "Aura Collections"), "logged")
@@ -426,11 +430,14 @@ Test_Obby_RestoreFailureIsReported() {
     UiStuck.Reset()
     o := QmObbyTask("Glock", , , , ["Sailor"])
     o.s.initial := "Glock"
-    AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
+    sw := o.t.PutOnSailor(SchedCtx())
+    AssertTrue(sw.ok, "Sailor equipped for a route test")
+    AssertTrue(!o.t.PutBack(SchedCtx(), sw), "first restore failed")
     AssertEq(o.wh.Count("errors"), 0, "first miss: no report yet")
     AssertEq(o.t.Owed(), "Glock", "owed for the retry")
     UiStuck.Reset()
-    AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen again")
+    sw := o.t.PutOnSailor(SchedCtx())
+    AssertTrue(!o.t.PutBack(SchedCtx(), sw), "second restore failed")
     AssertEq(o.t.Owed(), "", "not owed after the retry failed")
     UiStuck.Reset()
     found := false
@@ -447,7 +454,7 @@ Test_Obby_RetryThenError() {
     AssertEq(o.t.Run(SchedCtx()), 0, "never seen")
     AssertEq(QmObbyDowns(o.io, "w"), 2, "route played twice (1 retry)")
     AssertEq(o.wh.Count("obby"), 0, "no success webhook")
-    AssertEq(o.s.State().eq, "Glock", "aura still restored")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     AssertTrue(InStr(o.wh.sent[o.wh.sent.Length].desc, "never showed"), "errors webhook says why")
 }
 
@@ -500,7 +507,7 @@ Test_Obby_UncheckedWithoutBuffPoints() {
     for m in o.wh.sent
         found := found || (m.event = "obby" && InStr(m.desc, "unchecked"))
     AssertTrue(found, "says unchecked")
-    AssertEq(o.s.State().eq, "Glock", "aura restored")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
 }
 
 Test_Obby_NameMatchesTheGameFont() {
@@ -645,10 +652,10 @@ Test_Obby_LogPickSkipsReadOthersAndStopsAtTheFirstMatch() {
     o.s.logo := ["Sailor: Flying Dutchman", "Sailor", "Sailor Moon"]
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
     h := o.s.State().hist
-    AssertEq(h.Length, 3, "Dutchman (unread), Sailor (the log said so), Glock back")
+    AssertEq(h.Length, 3, "Dutchman, Sailor, then Sailor off")
     AssertEq(h[1], "Sailor: Flying Dutchman", "the unread tile tried")
     AssertEq(h[2], "Sailor", "stopped at Sailor")
-    AssertEq(h[3], "Glock", "Glock back by its name")
+    AssertEq(h[3], "", "Sailor unequipped")
     for a in h
         AssertTrue(a != "Sailor: Admiral" && a != "Sailor Moon", "never equipped: " a)
     AssertEq(o.wh.Count("errors"), 0, "no error")
@@ -694,7 +701,7 @@ Test_Obby_StaleNameReadIsReadAgain() {
     o.s.lag := ObbyTask.NameScales.Length
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
     h := o.s.State().hist
-    AssertEq(h.Length, 2, "Sailor, then Glock back")
+    AssertEq(h.Length, 2, "Sailor equipped and unequipped")
     AssertEq(h[1], "Sailor", "Sailor found by its name")
     AssertTrue(!QmObbyLogHas(o.logs, "found by the log"), "no equip-and-check")
 }
@@ -712,9 +719,8 @@ Test_Obby_FindsSailorBehindItsLookalikes() {
     i8 := QmObbyFirst(o.io, "move " (200 + 7 * st.dx) ",125")
     AssertTrue(i8 > 0 && i8 < QmObbyFirst(o.io, "down w"), "the 8th tile (Sailor) selected before the route")
     AssertEq(QmObbyFirst(o.io, "move " (200 + 8 * st.dx) ",125"), 0, "the scan stopped at Sailor")
-    AssertEq(o.s.State().eq, "Glock", "Glock back after (Sailor: Admiral never equipped)")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     AssertEq(o.wh.Count("errors"), 0, "no error")
-    AssertEq(o.s.State().eq, "Glock", "Glock back after")
 }
 
 ; the same clip: Ctrl+A does nothing in the search, so typing again made
@@ -757,19 +763,18 @@ Test_Obby_StaleLogIsNotTrustedAfterItsOwnChange() {
 
 ; review 2026-10-27: a merchant / potion preempt during the route skipped
 ; the put-back, and the next run took Sailor for the user's own aura
-Test_Obby_PreemptStillPutsTheAuraBack() {
+Test_Obby_PreemptStillUnequipsSailor() {
     o := QmObbyTask("Glock")
     ctx := SchedCtx()
     io := o.io
     io.DefineProp("Down", {Call: (self, k) => (self.log.Push("down " k), (k = "w") ? ctx.RequestPreempt() : 0)})
     o.t.Run(ctx)
-    AssertEq(o.s.State().eq, "Glock", "Glock back on although the obby was preempted")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     AssertEq(o.t.Owed(), "", "nothing owed")
     AssertTrue(!o.s.State().open, "storage closed")
 }
 
-; F3 / pause / Roblox losing focus: no input may be sent, so the aura is
-; owed, and the next run puts THAT aura back (not Sailor)
+; F3, pause or focus loss defers Sailor cleanup until the next safe run.
 Test_Obby_HaltOwesTheAuraToTheNextRun() {
     o := QmObbyTask("Glock")
     ctx := SchedCtx()
@@ -777,18 +782,15 @@ Test_Obby_HaltOwesTheAuraToTheNextRun() {
     io.DefineProp("Down", {Call: (self, k) => (self.log.Push("down " k), (k = "w") ? ctx.Pause() : 0)})
     o.t.Run(ctx)
     AssertEq(o.s.State().eq, "Sailor", "halted: Sailor stays on (nothing sent)")
-    AssertEq(o.t.Owed(), "Glock", "Glock is owed")
+    AssertTrue(IsObject(o.t._owed) && o.t.Owed() = "", "Sailor cleanup is pending without a previous aura")
     io.DefineProp("Down", {Call: (self, k) => self.log.Push("down " k)})
     AssertEq(o.t.Run(SchedCtx()), 1, "next run")
-    AssertEq(o.s.State().eq, "Glock", "Glock back after the next run")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     AssertEq(o.t.Owed(), "", "paid")
 }
 
-; live 2026-11-29 12:22: F3 mid-obby with Sailor on, then the macro was
-; reopened: the owed aura (Jazz_Orchestra) lived only in memory, the next
-; obby found Sailor on and took it for the user's own aura, and from 13:54
-; each obby took Sailor off and left no aura on. The owed aura is kept in a
-; file next to the hints (deps hintPath) until it is put back.
+; An interrupted obby persists Sailor cleanup across a restart so the
+; next run does not mistake the temporarily equipped aura for a user choice.
 Test_Obby_OwedAuraSurvivesARestart() {
     dir := A_Temp "\vesper_owed_" A_TickCount
     DirCreate(dir)
@@ -808,13 +810,13 @@ Test_Obby_OwedAuraSurvivesARestart() {
         io.DefineProp("Down", {Call: (self, k) => (self.log.Push("down " k), (k = "w") ? ctx.Stop() : 0)})
         t.Run(ctx)
         AssertEq(s.State().eq, "Sailor", "F3: Sailor stays on")
-        AssertEq(t.Owed(), "Glock", "Glock owed")
+        AssertTrue(IsObject(t._owed) && t.Owed() = "", "temporary Sailor cleanup is pending")
         ; the macro is closed and opened again
         io.DefineProp("Down", {Call: (self, k) => self.log.Push("down " k)})
         t2 := mk()
-        AssertEq(t2.Owed(), "Glock", "still owed after the restart")
+        AssertTrue(IsObject(t2._owed) && t2.Owed() = "", "cleanup survived restart")
         AssertEq(t2.Run(SchedCtx()), 1, "next run")
-        AssertEq(s.State().eq, "Glock", "Glock back on")
+        AssertEq(s.State().eq, "", "Sailor unequipped")
         AssertEq(t2.Owed(), "", "paid")
         t3 := mk()
         AssertEq(t3.Owed(), "", "and paid for the next restart too")
@@ -876,7 +878,7 @@ Test_Obby_DroppedEquipClickIsClickedAgain() {
     o.s.drop := 1
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
     AssertEq(o.wh.Count("errors"), 0, "Sailor on after the second click")
-    AssertEq(o.s.State().eq, "Glock", "Glock back")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
 }
 
 ; a join quiet (60 s+) is running: our own swap's 20 s must not cut it short
@@ -1053,7 +1055,7 @@ Test_Obby_BuffButtonOnlyWhereItShows() {
     for m in o.wh.sent
         found := found || (m.event = "errors" && InStr(m.desc, "not checked"))
     AssertTrue(found, "reported")
-    AssertEq(o.s.State().eq, "Glock", "aura restored")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     ; it shows: expanded, checked, collapsed again
     o2 := QmObbyTask("Glock")
     AssertEq(o2.t.Run(SchedCtx()), 1, "claimed")
@@ -1474,7 +1476,7 @@ Test_Obby_NameReadRarityOnTheSameLine() {
 Test_Obby_FailedSwapPutsTheAuraBack() {
     o := QmObbyTask("Glock")
     calls := []
-    o.t.DefineProp("PutOnSailor", {Call: (this, ctx) => (o.s.logName := "Celestial", {ok: false, had: false, prev: "Glock", unknown: false, why: "no Sailor"})})
+    o.t.DefineProp("PutOnSailor", {Call: (this, ctx, *) => (o.s.logName := "Celestial", {ok: false, had: false, prev: "Glock", unknown: false, why: "no Sailor"})})
     o.t.DefineProp("PutBack", {Call: (this, ctx, info) => (calls.Push(info.prev), true)})
     o.t.Run(SchedCtx())
     AssertEq(calls.Length, 1, "put back once")
@@ -1483,7 +1485,7 @@ Test_Obby_FailedSwapPutsTheAuraBack() {
     ; nothing changed: no put-back
     o2 := QmObbyTask("Glock")
     calls2 := []
-    o2.t.DefineProp("PutOnSailor", {Call: (this, ctx) => {ok: false, had: false, prev: "Glock", unknown: false, why: "no Sailor"}})
+    o2.t.DefineProp("PutOnSailor", {Call: (this, ctx, *) => {ok: false, had: false, prev: "Glock", unknown: false, why: "no Sailor"}})
     o2.t.DefineProp("PutBack", {Call: (this, ctx, info) => (calls2.Push(info.prev), true)})
     o2.t.Run(SchedCtx())
     AssertEq(calls2.Length, 0, "Glock still on: nothing to put back")
@@ -1528,7 +1530,7 @@ Test_Obby_NoRespawnAfterWhenTheSellTripFollows() {
     b.t._respawnAfter := false
     AssertEq(b.t.Run(SchedCtx()), 1, "run without the last respawn")
     AssertEq(QmObbyDowns(b.io, "Enter") + 1, QmObbyDowns(a.io, "Enter"), "one respawn fewer (its Enter)")
-    AssertEq(b.s.State().eq, "Glock", "the aura put back all the same")
+    AssertEq(b.s.State().eq, "", "Sailor unequipped")
 }
 
 ; the "not checked" error names why, though the aura put-back clears _why
@@ -1682,7 +1684,7 @@ Test_Obby_SearchBoxNotHoldingTheNameIsTypedAgain() {
     AssertTrue(QmObbyLogHas(o.logs, "cleared again and typed once more"), "logged")
     AssertTrue(QmObbyDowns(o.io, "Delete") >= Input.ClearKeys, "Home + Delete clear")
     AssertTrue(QmObbyFirst(o.io, "down Home") > 0, "from the start")
-    AssertEq(o.s.State().eq, "Glock", "the aura back on")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     ; a clean box: no extra read, no second typing
     o2 := QmObbyTask("Glock")
     o2.t.Run(SchedCtx())
@@ -1738,7 +1740,8 @@ Test_Obby_LogPickReadsTheInfoLinesAgainAt2x() {
         o := QmObbyTask("Glock")
         o.s.logo := ["Glock"]
         o.s.infoAt := Map(1, "Rolle a : [Unknown ] With luc of [ Unknown]")
-        AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
+        sw := o.t.PutOnSailor(SchedCtx())
+        AssertTrue(sw.ok && o.t.PutBack(SchedCtx(), sw), "route tool restores the prior aura")
         AssertEq(o.s.State().eq, "Glock", "Glock back on by the log")
         AssertTrue(QmObbyLogHas(o.logs, "Glock found by the log"), "found by the log")
         AssertEq(UiStuck.Total(), 0, "nothing counted as a stuck window")
@@ -1750,7 +1753,7 @@ Test_Obby_ButtonReadAgainAt2xWhenThe1xReadMisses() {
     o := QmObbyTask("Glock")
     o.s.buttonAt := Map(1, "")
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
-    AssertEq(o.s.State().eq, "Glock", "Sailor on, then Glock back")
+    AssertEq(o.s.State().eq, "", "Sailor unequipped")
     AssertEq(o.wh.Count("errors"), 0, "no error")
 }
 
@@ -1836,8 +1839,7 @@ Test_Obby_RetryPutsSailorBackWhenTheGameSwappedItMidRun() {
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen on the retry")
     AssertTrue(QmObbyLogHas(o.logs, "put on again before the retry"), "said why")
     AssertEq(QmObbyDowns(io, "w"), 2, "one retry")
-    h := s.State().hist
-    AssertEq(h[h.Length], "Glock", "Glock back after")
+    AssertEq(s.State().eq, "", "Sailor unequipped after the retry")
     ; the log naming Sailor still: no extra swap
     o2 := QmObbyTask("Glock", Map("Obby.retries", 1))
     o2.s.blessing := false
@@ -1857,6 +1859,7 @@ Test_Obby_StuckSearchForAnAuraFoundBeforeRejoinsAtOnce() {
         o := QmObbyTask("Glock")
         AssertEq(o.t.Run(SchedCtx()), 1, "a good run: Sailor's tile known")
         UiStuck.Reset()
+        o.s.initial := o.s.State().eq, o.io.log := []
         saved := o.s.owned
         o.s.owned := ["Glock"]                      ; the search lists no Sailor
         AssertTrue(!o.t.PutOnSailor(SchedCtx()).ok, "not on")
@@ -1881,4 +1884,27 @@ Test_Obby_StuckSearchForAnAuraFoundBeforeRejoinsAtOnce() {
         o2.t.PutOnSailor(SchedCtx())
         AssertEq(UiStuck.Due(), false, "never listed before: counted, not due")
     } finally UiStuck.Reset()
+}
+
+; The result list keeps its scroll position through a search: scrolled down
+; (live 1366x768, 2026-12-06: Sailor's 12 results above an empty view, the
+; tester's "no result on the Regular tab" then the Special tab), the list is
+; scrolled back up over the tiles and read again
+Test_Obby_ScrolledListIsScrolledBackUp() {
+    o := QmObbyTask("Glock")
+    o.s.scrolled := true
+    AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
+    iUp := QmObbyFirst(o.io, "wheel up " ObbyTask.ListWheel)
+    AssertTrue(iUp > 0, "wheeled up")
+    st := ObbyTask.TileStep
+    AssertEq(o.io.log[iUp - 1], "move 200,125", "over the first tile")
+    hasSailor := false
+    for a in o.s.State().hist
+        hasSailor := hasSailor || (a == "Sailor")
+    AssertTrue(hasSailor, "Sailor found and equipped")
+    AssertTrue(QmObbyLogHas(o.logs, "scrolled the result list up"), "logged")
+    ; a list at the top: no wheel
+    o2 := QmObbyTask("Glock")
+    o2.t.Run(SchedCtx())
+    AssertEq(QmObbyFirst(o2.io, "wheel up " ObbyTask.ListWheel), 0, "no wheel when the results show")
 }

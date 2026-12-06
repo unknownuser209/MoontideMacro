@@ -130,6 +130,29 @@ Test_FixIt_QuietForAndForget() {
 
 ; the card closes itself once its line stops coming (the problem is gone);
 ; while the macro runs it never lies over the game
+Test_App_PotionSetupCardClosesAfterRepairWhileStopped() {
+    r := PtRig(Map("list", [Map("name", "Unlisted Potion", "qty", 1)]))
+    try {
+        t := AppTestMake()
+        t.app.potionsFactory := (safety) => r.task
+        c := StuckFakeCard("potionsetup")
+        line := "Potions: setup needs attention for GLITCHED / Unlisted Potion"
+        t.app.fixit.Seen(line, t.clk.t)
+        t.app._fixCard := c
+        t.cfg.Bump()
+        t.app.OnPotionsChanged()
+        AssertTrue(!c.gone, "a save with an unresolved potion preserves the warning")
+        r.cfg.Data("biomes")["biomes"][2]["potions"] := [Map("name", "Lucky Potion", "qty", 1)]
+        t.cfg.Bump()
+        t.app.OnPotionsChanged()
+        AssertTrue(c.gone, "repair closes the warning even if the macro is stopped")
+        AssertEq(t.app._fixCard, "", "the old card is cleared")
+        AssertTrue(IsObject(t.app.fixit.Seen(line, t.clk.t)), "a new problem can warn again")
+        AssertEq(r.game.UseClicks(), 0, "rechecking never uses potions")
+    } finally
+        r.Done()
+}
+
 Test_App_FixCardClosesWhenTheProblemIsGone() {
     t := AppTestMake(Map())
     c := StuckFakeCard("shift")

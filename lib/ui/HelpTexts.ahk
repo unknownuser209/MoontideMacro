@@ -34,6 +34,9 @@ class HelpTexts {
         ; crafting
         add("Craft.enabled", "Buys the potions listed on this page at the Fisher shop (Captain Flarg), only after a Potion Crafted notification: one buy per notification. Stella's cauldron step has its own switch and runs without this one.")
         add("Craft.cauldron", "Visits Stella's cauldron, with or without the Fish shop: it finds your recipe and presses Open Recipe, Add All and Craft. Needs the cauldron walk recorded (Help > Routes).")
+        add("Craft.gear", "Crafts a gear at Jake's Workshop: walks to Jake, opens it, finds your gear, presses Add Everything and Craft. Needs the jake_workshop walk (Help > Routes). With Stella's on too, they take turns.")
+        add("Craft.gearTarget", "The gear's name as Jake's Workshop shows it, without the [T-I] and [Right] tags, for example Luck Glove.")
+        add("Craft.switchMin", "With both Stella's cauldron and Jake's gear step on: minutes crafting potions, then as long on gears, in turn. Potions come first after Start.")
         ; quests / merchants
         add("quests.enabled", "Accepts, tracks and turns in quests at the quest board.")
         add("General.questIntervalMin", "How often to visit the quest board, in minutes.")

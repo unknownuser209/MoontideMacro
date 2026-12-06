@@ -259,7 +259,7 @@ class ObbyTask {
         c := this._AuraCal()
         if (steps == "" || !IsObject(c))
             return 0
-        sw := this.PutOnSailor(ctx)
+        sw := this.PutOnSailor(ctx, true)
         if !sw.ok {
             if sw.unknown {
                 env.Problem("obby:aura", "obby: " sw.why ": obby skipped")
@@ -319,19 +319,18 @@ class ObbyTask {
                     break
             }
         } finally {
-            ; a preempt (merchant, potions) still respawns and puts the aura
-            ; back; only a real halt (F3, pause, Roblox not in front) skips it,
-            ; and then the aura is owed to the next run (2026-10-27 review: a
-            ; preempted obby left Sailor on and the old aura was lost)
+            ; A preempt still respawns and removes temporarily equipped Sailor.
+            ; A halt defers that cleanup until the next run can send input.
+            cleanup := {ok: sw.ok, had: sw.had, prev: ""}
             stopped := ctx.ShouldStop()
             if !CleanupCtx.Halted(ctx) {
                 cctx := CleanupCtx(ctx)
                 ra := this._respawnAfter
                 if (IsObject(ra) ? ra.Call() : ra)
                     Input.ResetToSpawn(cctx, io)
-                this.PutBack(cctx, sw)
+                this.PutBack(cctx, cleanup)
             } else {
-                this.Owe(sw)
+                this.Owe(cleanup)
             }
         }
         ; done for this interval only with the blessing and nothing owed: a
@@ -390,7 +389,7 @@ class ObbyTask {
 
     ; Sailor on. -> {ok, had (already on), prev (the aura before), unknown
     ; (the aura on now is not known: nothing done), why}.
-    PutOnSailor(ctx) {
+    PutOnSailor(ctx, unequipAfter := false) {
         c := this._AuraCal()
         if !IsObject(c)
             return {ok: false, had: false, prev: "", unknown: false
@@ -414,7 +413,7 @@ class ObbyTask {
         had := (was = "on")
         prev := had ? this.wear : ObbyTask.SameAura(cur.name, this.wear) ? "" : cur.name
         if (r < 0 && !had)
-            this.Owe({ok: true, had: false, prev: prev})   ; halted mid-swap: Sailor may be on
+            this.Owe({ok: true, had: false, prev: unequipAfter ? "" : prev})   ; Sailor may be on
         return {ok: r > 0, had: had, prev: prev, unknown: false, why: (r < 0) ? "stopped" : this._why}
     }
 
@@ -888,6 +887,9 @@ class ObbyTask {
         hintKey := StrLower(aura) "|" this._tab
         hint := this._tileHint.Has(hintKey) ? this._tileHint[hintKey] : 0
         order := []
+        ; another tab keeps its own scroll too (_ScrollTop)
+        if (!this._TileHere(ObbyTask.TileRect(c.aura_tile_rect, 1)) && this._ScrollTop(c, ctx) < 0)
+            return -1
         if (hint > 1 && hint <= ObbyTask.ScanTiles && this._TileHere(ObbyTask.TileRect(c.aura_tile_rect, hint)))
             order.Push(hint)                     ; where it was last time, first
         Loop ObbyTask.ScanTiles
@@ -1206,6 +1208,8 @@ class ObbyTask {
             clearFn()
         if (r > 0)
             this._env.Log("took off " name " (the game put it on after its roll; Take off rolled auras is on): no aura on now")
+        else if (r = 0)
+            this._env.Log("could not take off rolled aura " name ": " this._why)
         return r
     }
 
@@ -1580,6 +1584,27 @@ class ObbyTask {
     ; Clicks the search box, clears it, types `text`. Result tile 1 still
     ; empty and the box not holding `text`: cleared from both ends (Home +
     ; Delete too: a caret left mid-text) and typed once more. -> 1 | -1 stopped
+    ; The result list keeps its scroll position through a search: scrolled
+    ; down, the few results sit above an empty view (live 1366x768,
+    ; 2026-12-06: Sailor's 12 results hidden, a tester's obby went to the
+    ; Special tab and gave up). Wheeled up over the first tile.
+    ; -> 1 a result shows now | 0 still none | -1 stopped
+    static ListWheel := 15
+    _ScrollTop(c, ctx) {
+        env := this._env, io := env.io
+        r := ObbyTask.TileRect(c.aura_tile_rect, 1)
+        io.MoveTo(r.x + r.w // 2, r.y + r.h // 2)
+        if !env.Wait(ObbyTask.ClickHoverMs, ctx)
+            return -1
+        Input.Wheel("up", ObbyTask.ListWheel, io)
+        if !env.Wait(ObbyTask.PickMs, ctx)
+            return -1
+        if !this._TileHere(r)
+            return 0
+        env.Log("obby: no result showed until the list was wheeled: scrolled the result list up (it keeps its scroll through a search)")
+        return 1
+    }
+
     _TypeSearch(c, text, ctx) {
         env := this._env, io := env.io
         this._searchRead := ""
@@ -1588,6 +1613,8 @@ class ObbyTask {
         Input.ClearText(io)
         Input.TypeText(text, io)
         if !env.Wait(ObbyTask.MenuMs, ctx)
+            return -1
+        if (!this._TileHere(ObbyTask.TileRect(c.aura_tile_rect, 1)) && this._ScrollTop(c, ctx) < 0)
             return -1
         if this._TileHere(ObbyTask.TileRect(c.aura_tile_rect, 1)) {
             UiStuck.Ok("aura search")           ; it lists something: the search works
@@ -1740,6 +1767,18 @@ class ObbyTask {
                 return -1
             if found
                 break
+            ; When temporary Sailor or a rolled aura has an unreadable logo,
+            ; require the equipped-aura log and an Unequip button together.
+            if (!equip && (ObbyTask.SameAura(aura, this.wear) || this._offAfterRoll.Has(StrLower(aura)))
+                && ObbyTask.SameAura(this._LogAura(), aura)) {
+                worn := this._LogPick(c, aura, ctx, this._logHint.Has(lk) ? this._logHint[lk] : 0, true)
+                if (worn < 0)
+                    return -1
+                if worn {
+                    found := worn
+                    break
+                }
+            }
             ; no tile's name read right (a logo, a garbled read): equip the
             ; results in turn and let the Roblox log say which went on
             if equip {
@@ -1986,7 +2025,7 @@ class ObbyTask {
     ; hint: the tile the log found `aura` on last time (> 0): only that tile
     ; is tried (the names were not read yet).
     ; _pickWas: "on" when it was worn already (no click), else "off"
-    _LogPick(c, aura, ctx, hint := 0) {
+    _LogPick(c, aura, ctx, hint := 0, wornOnly := false) {
         env := this._env
         io := env.io
         this._pickWas := "off"
@@ -2038,6 +2077,8 @@ class ObbyTask {
                 env.Log("obby: result " k " is worn already (Unequip) but the log names " this._LogAura() ", not " aura)
                 continue
             }
+            if wornOnly
+                continue
             if (st != "off") {
                 env.Log("obby: result " k ": the button reads '" SubStr(Trim(RegExReplace(this._btn, "\s+", " ")), 1, 30) "', not Equip: skipped")
                 continue

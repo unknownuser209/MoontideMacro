@@ -228,6 +228,17 @@ Test_SetupCheck_InventoryAuraChatNeeded() {
     AssertTrue(IsObject(r) && r.level = "info", "the same shape is info")
 }
 
+Test_SetupCheck_JakeNeedsCraftNotificationCalibration() {
+    opts := Map("Craft.enabled", 0, "Craft.cauldron", 0, "Craft.gear", 1, "quests.enabled", 0, "merchant.enabled", 0)
+    probes := ScProbes(Map("calMissing", () => ["notify_rect"]))
+    row := ScFind(SetupCheck.Run(ScCfg(ScLink(), [], opts), probes), "calibration")
+    AssertEq(row.level, "warn", "Jake-only crafting needs the notification spot")
+    AssertTrue(InStr(row.detail, "notify_rect"), "names the missing spot")
+    opts["Craft.timer"] := 1
+    row := ScFind(SetupCheck.Run(ScCfg(ScLink(), [], opts), probes), "calibration")
+    AssertEq(row.level, "info", "timer-only crafting never reads the notification")
+}
+
 ScMerge(a, b) {
     m := Map()
     for k, v in a

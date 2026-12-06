@@ -67,11 +67,11 @@ class RouteRecorder {
     static Key := "F7"
     static Keys := ["w", "a", "s", "d", "Space", "e", "f", "RButton", "Left", "Right", "Up", "Down", "i", "o"]
     static LookMs := 40           ; camera movement is merged into one look step per 40 ms
-    static Names := ["sell_to_fisher", "fisher_to_fishing", "quest_board", "cauldron", "limbo_eden", "obby", "memory_match"]   ; sell_to_fisher: spawn -> Captain Flarg (stop before E); fisher_to_fishing: stand at Flarg -> the fishing spot. Recorded, they replace the shipped sell walks   ; merchants use the teleporter; craft respawns after the cauldron; limbo_eden: Limbo spawn -> Eden; obby: no shipped default (the user records it); memory_match ships the creator's 2026-11-30 walk (ShippedFor)
+    static Names := ["sell_to_fisher", "fisher_to_fishing", "quest_board", "cauldron", "limbo_eden", "obby", "memory_match", "jake_workshop"]   ; jake_workshop: spawn -> Jake (gears, stop before E);  sell_to_fisher: spawn -> Captain Flarg (stop before E); fisher_to_fishing: stand at Flarg -> the fishing spot. Recorded, they replace the shipped sell walks   ; merchants use the teleporter; craft respawns after the cauldron; limbo_eden: Limbo spawn -> Eden; obby: no shipped default (the user records it); memory_match ships the creator's 2026-11-30 walk (ShippedFor)
     ; The creator's recordings, shipped: Dashboard > Tools "Reset" copies a
     ; route from here back into data\routes.json.
     static DefaultsPath := RegExReplace(A_LineFile, "\\[^\\]*\\[^\\]*$") "\data\default_routes.json"
-    static Interact := Map("quest_board", "e", "cauldron", "f", "memory_match", "e", "sell_to_fisher", "e")   ; QuestsTask / CraftTask / MemoryMatchTask OpenKey
+    static Interact := Map("quest_board", "e", "cauldron", "f", "memory_match", "e", "sell_to_fisher", "e", "jake_workshop", "e")   ; QuestsTask / CraftTask / MemoryMatchTask OpenKey
     static Reserved := Map("vip", 1, "nonvip", 1, "_source", 1, "routes", 1)
     static MaxMs := 180000
     static HoldCancelMs := 1500     ; Esc held this long cancels before F7
@@ -224,13 +224,17 @@ class RouteRecorder {
     ; routes.json, so it is used while the player has no `name` (own = "")
     ; or still has that old recording; a player's own recording always
     ; wins. -> the entry or "".
-    static ShippedFor(name, own, path := "") {
+    static RouteFitsVip(entry, vip) => vip || !(entry is Map && entry.Get("_vipOnly", false))
+
+    static ShippedFor(name, own, path := "", vip := true) {
         path := (path = "") ? RouteRecorder.DefaultsPath : path
         d := ""
         try d := Json.Parse(FileRead(path, "UTF-8"))
         if !(d is Map && d.Has(name) && d[name] is Map && d[name].Has("_replaces"))
             return ""
         e := d[name]
+        if !RouteRecorder.RouteFitsVip(e, vip)
+            return ""
         try {
             if (Input.ParseRoute(e).Length = 0)
                 return ""

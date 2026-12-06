@@ -43,6 +43,7 @@
 ;                                                Array of step ids or "all".
 ;         "saved"                      (page)    after a page saved (page name)
 ;         "potionsChanged"             ()        potions.json / biomes.json
+;         "potionDryChanged"           ()        live Dry Run mode changed
 ;                                                changed on disk: fired after
 ;                                                Unlock, Re-lock and the
 ;                                                Biomes or Potions Save. PotionSafety
@@ -1060,7 +1061,8 @@ class Dashboard {
             this._SaveBinds(page)
             if IsObject(page.save)
                 note := page.save.Call()
-            this.cfg.Save()
+            if !page.HasOwnProp("dataOnly")
+                this.cfg.Save()
         } catch Any as e {
             msg := UiLogic.Scrub(e.Message, this._Secrets())
             this._SetPageStatus(page, I18n.T("Not saved:") " " msg, true)
@@ -2283,12 +2285,24 @@ class Dashboard {
     DryBannerShown() => this._dryOff.Length && !this._hidden.Has(this._dryOff[1].Hwnd)
 
     _ApplyDry(v) {
-        this.cfg.Set("General.dryRun", v ? 1 : 0)
-        try this.cfg.Save()
-        catch Any as e
-            this.Log("Settings: dry run not saved: " e.Message)
+        before := this.cfg.Get("General.dryRun", 1)
+        saved := true
+        try {
+            if v {
+                this.cfg.Set("General.dryRun", 1)    ; prevent potion use immediately
+                this.cfg.Save()
+            } else {
+                this.cfg.SaveSetting("General.dryRun", 0)
+            }
+        } catch Any as e {
+            saved := false
+            this.Log("Settings: dry run remains ON for this session. Could not save: " UiLogic.Scrub(e.Message, this._Secrets()))
+        }
         this._RefreshDry()
-        this.Log(v ? "Dry run ON: potion checks only, nothing is clicked" : "Dry run OFF: unlocked potions will be used")
+        if saved
+            this.Log(v ? "Dry run ON: potion checks only, nothing is clicked" : "Dry run OFF: unlocked potions will be used")
+        if (this.cfg.Get("General.dryRun", 1) != before)
+            this._Fire("potionDryChanged")
     }
 
     ; preview: render as if dryRun were `preview` (0/1) without touching cfg
@@ -2488,14 +2502,18 @@ class Dashboard {
         ; on a timer instead of the crafted notification (users asked, 2026-11-29)
         this._BoolField(220, 246, "Craft on a timer", "Craft.timer", 0)
         this._IntField(220, 276, "Every", "Craft.timerMin", 10, "min", 170, 1, 1440)   ; CraftTask._TimerMs: 1..1440
-        this._Panel(616, 152, 396, 166, "Stella's cauldron recipe")
+        ; Stella's potion, Jake's gear, and their turns (users asked, 2026-12-05)
+        this._Panel(616, 152, 396, 166, "Recipes")
         items := [I18n.T("(none)")]           ; row 1 = no recipe (saved as "")
         for n in GameLists.Recipes
             items.Push(n)
-        this._craftTarget := Theme.Dropdown(g, 632, 184, 260, items)
+        Theme.Label(g, "x632 y188 w100 h20", "Potion")
+        this._craftTarget := Theme.Dropdown(g, 736, 184, 260, items)
         this._craftTarget.OnEvent("Change", ObjBindMethod(this, "_MarkDirty", p))
         this._ids["Craft.craftTarget"] := this._craftTarget
-        Theme.Label(g, "x632 y218 w364 h20", "Typed into the cauldron search, first result is used.", "muted")
+        this._StrField(632, 216, "Gear", "Craft.gearTarget", "", 260, 104)
+        this._BoolField(632, 250, "Jake gear step", "Craft.gear", 0)
+        this._IntField(632, 282, "Switch every", "Craft.switchMin", 30, "min", 170, 1, 1440)   ; CraftTask._SwitchMs: 1..1440
 
         names := GameLists.Shop
         this._Panel(204, 334, 808, 282, "Buy at the Fisher shop"
@@ -2885,19 +2903,19 @@ class Dashboard {
         this._ids["bpDdl"] := this._bpDdl, this._ids["bpQty"] := this._bpQty
         p.load := ObjBindMethod(this, "_BiomesLoad")
         p.save := ObjBindMethod(this, "_BiomesSave")
+        p.dataOnly := true
         p.validate := () => this._DataBad("biomes")
         this._SaveBar(p)
     }
 
-    ; Potions: every potion of data\potions.json with its lock and caps.
-    ; Unlock / Re-lock save at once; caps on Save (potions.json only).
+    ; Unlock / Re-lock save at once. Descriptions and caps use Save.
     _PagePotions(p) {
         g := this._gui
         this._DryRow()
         ; the lock help sits on the card: under the (hidden) Unlock button it
         ; floated alone while no potion was picked
         this._Panel(204, 208, 808, 408, "Potions", "Top-tier potions are locked by default. Unlock asks first and names the caps. "
-            . "Unlock and re-lock are saved at once; caps on Save.")
+            . "Unlock and re-lock take effect immediately. Use Save for descriptions and caps.")
         ; the potion list (left half); the status column fits es / pt
         ; "Desbloqueada" (it showed "Desbloq…"), the number columns as narrow
         ; as their captions allow
@@ -2908,22 +2926,26 @@ class Dashboard {
         this._ids["potions"] := this._lvP
         ; the selected potion (right half): name, description, caps, lock
         this._pName := Theme.Label(g, "x632 y230 w340 h24", "Select a potion", "value")      ; clear of the card's "?"
-        this._pDesc := Theme.Label(g, "x632 y258 w364 h36", "", "muted")
+        Theme.Label(g, "x632 y258 w364 h20", "Inventory description", "caps")
+        this._pDesc := Theme.Edit(g, 632, 280, 364, 54, "", "Multi VScroll")
+        this._pDesc.OnEvent("Change", ObjBindMethod(this, "_PotionDescChanged"))
         this._ids["potionDesc"] := this._pDesc
+        Theme.Label(g, "x632 y342 w364 h36", "Paste text from the in-game description that only this potion has.", "muted")
         ; caps a little narrower so Apply caps fits vi "Ap dung gioi han"
         for cap in [["PER BIOME", 632], ["PER DAY", 710], ["PER RUN", 788]]
-            Theme.Label(g, "x" cap[2] " y306 w76 h16", cap[1], "caps")
-        this._capB := Theme.Edit(g, 632, 324, 72, 28, "", "Number")
-        this._capD := Theme.Edit(g, 710, 324, 72, 28, "", "Number")
-        this._capR := Theme.Edit(g, 788, 324, 72, 28, "", "Number")
+            Theme.Label(g, "x" cap[2] " y382 w76 h16", cap[1], "caps")
+        this._capB := Theme.Edit(g, 632, 400, 72, 28, "", "Number")
+        this._capD := Theme.Edit(g, 710, 400, 72, 28, "", "Number")
+        this._capR := Theme.Edit(g, 788, 400, 72, 28, "", "Number")
         this._ids["capBiome"] := this._capB, this._ids["capDay"] := this._capD, this._ids["capRun"] := this._capR
-        Theme.Button(g, "x868 y324 w128 h28", "Apply caps", (*) => this._PotionCaps())
-        this._btnUnlock := Theme.Button(g, "x632 y372 w180 h32", "Unlock" Chr(0x2026), (*) => this.UnlockSelected(), "primary")
-        this._btnRelock := Theme.Button(g, "x632 y372 w180 h32", "Re-lock", (*) => this.RelockSelected())
+        Theme.Button(g, "x868 y400 w128 h28", "Apply caps", (*) => this._PotionCaps())
+        this._btnUnlock := Theme.Button(g, "x632 y448 w180 h32", "Unlock" Chr(0x2026), (*) => this.UnlockSelected(), "primary")
+        this._btnRelock := Theme.Button(g, "x632 y448 w180 h32", "Re-lock", (*) => this.RelockSelected())
         this._SetHidden(this._btnUnlock, true)
         this._SetHidden(this._btnRelock, true)
         p.load := ObjBindMethod(this, "_PotionsLoad")
         p.save := ObjBindMethod(this, "_PotionsSave")
+        p.dataOnly := true
         p.validate := () => this._DataBad("potions")
         this._SaveBar(p)
     }
@@ -3122,9 +3144,23 @@ class Dashboard {
         this._capB.Value := IsObject(e) && e.Has("perBiome") ? String(e["perBiome"]) : ""
         this._capD.Value := IsObject(e) && e.Has("perDay") ? String(e["perDay"]) : ""
         this._capR.Value := IsObject(e) && e.Has("perRun") ? String(e["perRun"]) : ""
-        Theme.SetText(this._pDesc, IsObject(e) && e.Has("desc") ? Trim(String(e["desc"])) : "")
+        this._pDesc.Enabled := IsObject(e)
+        this._pDesc.Value := IsObject(e) && e.Has("desc") && e["desc"] is String ? e["desc"] : ""
         this._SetHidden(this._btnUnlock, !(IsObject(e) && this._Locked(e)))
         this._SetHidden(this._btnRelock, !(IsObject(e) && !this._Locked(e)))
+    }
+
+    _PotionDescChanged(ctrl, *) {
+        if !this._pSel
+            return
+        e := this._pot[this._pSel]
+        desc := Trim(StrReplace(ctrl.Value, "`r`n", "`n"), " `t`r`n")
+        if (e.Has("desc") && e["desc"] is String && e["desc"] == desc)
+            return
+        if (!e.Has("desc") && desc = "")
+            return
+        e["desc"] := desc
+        this._MarkDirty("Potions")
     }
 
     _PotionCaps() {
@@ -3140,10 +3176,12 @@ class Dashboard {
     }
 
     ; The saved (cfg.Data) entry with the same id / name as page entry e.
-    _LivePotion(e) {
+    _LivePotion(e, data := "") {
         k := UiLogic.KeyOf(e)
+        if !IsObject(data)
+            data := this.cfg.Data("potions")
         try {
-            for l in this.cfg.Data("potions")["potions"] {
+            for l in data["potions"] {
                 if (k != "" && UiLogic.KeyOf(l) == k)
                     return l
             }
@@ -3176,12 +3214,20 @@ class Dashboard {
         }
         if !UiLogic.RequestUnlock(UiLogic.Copy(live), this._confirm)
             return false
-        live["locked"] := 0
+        next := UiLogic.Copy(this.cfg.Data("potions"))
+        saved := this._LivePotion(e, next)
+        if !IsObject(saved)
+            return false
+        saved["locked"] := 0
+        try this.cfg.SaveData("potions", next)
+        catch Any as err {
+            why := UiLogic.Scrub(err.Message, this._Secrets())
+            this._SetPageStatus(this._PageByName("Potions"), I18n.T("Not saved:") " " why, true)
+            this.Log("Potions: unlock of " e["name"] " not saved: " why)
+            return false
+        }
         e["locked"] := 0
-        try this.cfg.SaveData("potions")
-        catch Any as err
-            this.Log("Potions: unlock of " e["name"] " not saved: " err.Message)
-        this.Log("Potions: unlocked " e["name"] " (saved caps " Dashboard._CapText(live) ")")
+        this.Log("Potions: unlocked " e["name"] " (saved caps " Dashboard._CapText(saved) ")")
         this._Fire("potionsChanged")
         this._FillPotions()
         this._PotionShow()
@@ -3196,17 +3242,20 @@ class Dashboard {
         live := this._LivePotion(e)
         if IsObject(live) {
             live["locked"] := 1
-            ; a potions.json that does not parse: locked for this run, the file left alone
-            if ((why := this._DataBad("potions")) != "") {
-                this._SetPageStatus(this._PageByName("Potions"), I18n.T("Not saved:") " " why, true)
-                this.Log("Potions: re-lock of " e["name"] " not saved: " why)
-            } else {
+            ; Keep the potion locked for this session even if the file cannot be written.
+            why := this._DataBad("potions")
+            if (why = "") {
                 try this.cfg.SaveData("potions")
                 catch Any as err
-                    this.Log("Potions: re-lock of " e["name"] " not saved: " err.Message)
+                    why := UiLogic.Scrub(err.Message, this._Secrets())
             }
+            if (why != "") {
+                msg := I18n.T("Not saved:") " " I18n.T("Potion locked for this session only.")
+                this._SetPageStatus(this._PageByName("Potions"), msg, true)
+                this.Log("Potions: re-lock of " e["name"] " not saved: " why)
+            } else
+                this.Log("Potions: re-locked " e["name"])
         }
-        this.Log("Potions: re-locked " e["name"])
         this._Fire("potionsChanged")
         this._FillPotions()
         this._PotionShow()
@@ -3226,21 +3275,21 @@ class Dashboard {
     ; Biomes Save: biomes.json only (the Potions page's unsaved caps stay
     ; on that page).
     _BiomesSave() {
-        liveB := this.cfg.Data("biomes")
-        if (liveB.Has("biomes") && liveB["biomes"] is Array)
-            UiLogic.MergeByKey(liveB["biomes"], this._bio, ["rare", "potions"])
-        this.cfg.SaveData("biomes")
+        next := UiLogic.Copy(this.cfg.Data("biomes"))
+        if (next.Has("biomes") && next["biomes"] is Array)
+            UiLogic.MergeByKey(next["biomes"], this._bio, ["rare", "potions"])
+        this.cfg.SaveData("biomes", next)
         this._Fire("potionsChanged")
         return ""
     }
 
-    ; Potions Save: the caps into potions.json (never "locked": Unlock /
+    ; Potions Save: descriptions and caps (never "locked": Unlock /
     ; Re-lock save that at once); the Biomes page's unsaved edits stay there.
     _PotionsSave() {
-        liveP := this.cfg.Data("potions")
-        if (liveP.Has("potions") && liveP["potions"] is Array)
-            UiLogic.MergeByKey(liveP["potions"], this._pot, ["perBiome", "perDay", "perRun"])
-        this.cfg.SaveData("potions")
+        next := UiLogic.Copy(this.cfg.Data("potions"))
+        if (next.Has("potions") && next["potions"] is Array)
+            UiLogic.MergeByKey(next["potions"], this._pot, ["desc", "perBiome", "perDay", "perRun"])
+        this.cfg.SaveData("potions", next)
         this._Fire("potionsChanged")
         return ""
     }
@@ -5908,7 +5957,7 @@ class Dashboard {
 
     _PageObbyMemory(p) {
         g := this._gui
-        this._Panel(204, 152, 396, 220, "Obby", "Runs the obby for the Basic Blessing on a timer: equips the Sailor aura (it walks on water), plays the obby route, then puts your aura back. "
+        this._Panel(204, 152, 396, 220, "Obby", "Runs the obby for the Basic Blessing on a timer. It equips Sailor to walk on water and takes it off afterward if it equipped it. "
             . "Record the obby route WITH Sailor on (from a respawn to the star) on Help > Routes, and calibrate the aura storage steps (aura_open ... aura_close). "
             . "With buff_expand and obby_blessing calibrated the buff list is expanded, the blessing checked and the list collapsed again; a failed run is tried again Retries times.")
         this._BoolField(220, 186, "Run the obby", "Obby.enabled", 0)
@@ -6690,7 +6739,7 @@ class Dashboard {
         path := (path = "") ? RouteRecorder.DefaultsPath : path
         def := ""
         try def := Json.Parse(FileRead(path, "UTF-8"))
-        if !(def is Map && def.Has(name)) {
+        if !(def is Map && def.Has(name) && RouteRecorder.RouteFitsVip(def[name], this.cfg.Get("General.vip", 1))) {
             Theme.SetText(this._routeStatus, I18n.F("{1}: no default recording to reset to.", name))
             return false
         }
@@ -6717,8 +6766,12 @@ class Dashboard {
         try r := this.cfg.Data("routes")
         if (r is Map && r.Has("routes") && r["routes"] is Map)
             r := r["routes"]
-        if !(r is Map && r.Has(name)) {
-            b := RouteRecorder.BuiltinWalk(r, name, this.cfg.Get("General.vip", 1) != 0)
+        vip := this.cfg.Get("General.vip", 1)
+        own := (r is Map && r.Has(name)) ? r[name] : ""
+        if (name = "jake_workshop" && IsObject(sh := RouteRecorder.ShippedFor(name, own, , vip)))
+            return I18n.F("{1}, {2} steps", "built-in VIP walk", sh["steps"].Length)
+        if (!IsObject(own) || !RouteRecorder.RouteFitsVip(own, vip)) {
+            b := RouteRecorder.BuiltinWalk(r, name, vip != 0)
             return IsObject(b) ? I18n.F("{1}, {2} steps", b.label, b.steps.Length) : I18n.T("not recorded")
         }
         e := r[name]

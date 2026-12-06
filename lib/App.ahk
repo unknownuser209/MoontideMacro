@@ -140,7 +140,7 @@
 ;   (steps, key, ctx) -> "" ok | reason.
 ; POTIONS: ONE PotionSafety (absolute PotionsTask.DefaultUsagePath()).
 ;   "potionsChanged" rebuilds PotionSafety + PotionsTask unless the potion
-;   task is running (then deferred until it ends). A waiting event (a quest
+;   task is running (then preempt it and rebuild after it ends). A waiting event (a quest
 ;   or a paused one too) goes to the new task as it was, with the inventory
 ;   left open by an interrupted run (it re-checks everything). A failed
 ;   build leaves NO potion task (BiomeEvents logs "could not queue").
@@ -511,8 +511,11 @@ class App {
     ; Dashboard "potionsChanged".
     OnPotionsChanged() {
         if this._PotionsBusy() {
+            if (this._PotionsSnapshot() == this._snap)
+                return false
             this._rebuildPending := true
-            this.Log("Potions: new settings apply when the current potion task ends")
+            this.ctx.RequestPreempt()
+            this.Log("Potions: interrupting the current task to apply the new settings")
             return false
         }
         this._RebuildPotions()
@@ -548,8 +551,7 @@ class App {
         if !ok
             return
         p := this.potions
-        if (this._started && !this._idle && HasMethod(p, "CheckRareSetup"))
-            p.CheckRareSetup()
+        this._CheckRarePotionSetup()
         if (needClose && p.HasOwnProp("_needClose"))
             p._needClose := true                ; the inventory an interrupted run left open
         if (hadPending && IsObject(ev)) {
@@ -669,8 +671,8 @@ class App {
         this.state.obbyIntervalMs := Sched.ObbyIntervalFrom(this.cfg.Get("Obby.intervalMin", 10))
         dry := this._DryRun()
         this.Log("Started. Potion dry run " (dry ? "ON" : "OFF"))
-        if (!this._idle && HasMethod(this.potions, "CheckRareSetup"))
-            this.potions.CheckRareSetup()
+        if !this._idle
+            this._CheckRarePotionSetup()
         if (IsObject(this.chat) && HasMethod(this.chat, "Rebase"))
             this.chat.Rebase()                  ; a merchant line already in the chat is old
         ; One start message per ENABLED webhook (whatever its event boxes say),
@@ -749,6 +751,8 @@ class App {
             this._testCtx.Stop()
         try this.clip.CancelAll()
         try this.input.ReleaseAll()
+        if HasMethod(this.potions, "CancelPending")
+            this.potions.CancelPending()
         was := this._started
         ; a halted hunt can leave it on: other clicks would miss. Only for a
         ; run (bug hunt 2026-11-27: F3 while stopped, the player playing by
@@ -1405,6 +1409,12 @@ class App {
         this._lastTask := ""
         this.Log("task: " task.name " start")
         try {
+            ; A settings save can interrupt between scheduling and this timer.
+            ; Leave the queued event for the rebuild in finally.
+            if (task.name = "potions" && this._rebuildPending) {
+                skipped := true
+                return
+            }
             ; a Daily Quests window left open (a Stop in the middle of it)
             ; covers the whole game: the sell after it clicked Open Shop under
             ; it and Captain Flarg's dialog stuck with the mouse locked (live
@@ -2267,6 +2277,21 @@ class App {
 
     ; ---- fix-it cards (idea 10, 2026-11-13) ----
 
+    ; Rare setup checks run at Start and on relevant saves, so silence alone
+    ; can't tell us the user repaired the potion settings.
+    _CheckRarePotionSetup() {
+        if !(this._started && !this._idle) && !this.fixit.shown.Has("potionsetup")
+            return
+        if !HasMethod(this.potions, "CheckRareSetup") || this.potions.CheckRareSetup()
+            return
+        c := this._fixCard
+        if IsObject(c) && c.rule.key = "potionsetup" {
+            try c.Destroy()
+            this._fixCard := ""
+        }
+        this.fixit.Forget("potionsetup")
+    }
+
     ; a log line that makes a FixIt rule trip -> its card (no focus taken)
     _FixCheck(text) {
         if !(this._fixOn && IsObject(this.fixit) && IsObject(this.dash))
@@ -2940,7 +2965,7 @@ class App {
         if (Input.LastRouteMs > 0)
             took := " in " Round(Input.LastRouteMs / 1000, 2) " s (recorded " Round(Input.RouteMs(steps) / 1000, 2) " s)"
         msg := "walked " steps.Length " steps" took (key != "" ? " and pressed " StrUpper(key) : "")
-            . ". If the " (name = "quest_board" ? "quest board" : name = "cauldron" ? "cauldron" : "target") " opened, the route works. If not, record it again."
+            . ". If the " (name = "quest_board" ? "quest board" : name = "cauldron" ? "cauldron" : name = "jake_workshop" ? "Jake dialog" : "target") " opened, the route works. If not, record it again."
         this.Log("Route test '" name "': " msg)
         return {ok: true, msg: msg}
     }
@@ -2954,18 +2979,20 @@ class App {
         ; without the VIP gamepass the walk the task plays (TaskEnv.Route):
         ; the shipped non-VIP one over the creator's VIP recording (bug hunt
         ; 2026-11-27: Test walked the VIP quest_board, which ends short)
-        if !this.cfg.Get("General.vip", 1) {
+        vip := this.cfg.Get("General.vip", 1)
+        if !vip {
             nv := RouteRecorder.NonVipFor(name, (r is Map && r.Has(name)) ? r[name] : "")
             if IsObject(nv)
                 return Input.RouteList(nv)
         }
         ; the walk TaskEnv.Route plays: the creator's newer shipped one over
         ; the creator's older recording (Memory Match moved, 2026-11-30)
-        sh := RouteRecorder.ShippedFor(name, (r is Map && r.Has(name)) ? r[name] : "")
+        own := (r is Map && r.Has(name)) ? r[name] : ""
+        sh := RouteRecorder.ShippedFor(name, own, , vip)
         if IsObject(sh)
             return Input.RouteList(sh)
-        if !(r is Map && r.Has(name)) {
-            b := RouteRecorder.BuiltinWalk(r, name, this.cfg.Get("General.vip", 1) != 0)
+        if (!IsObject(own) || !RouteRecorder.RouteFitsVip(own, vip)) {
+            b := RouteRecorder.BuiltinWalk(r, name, vip != 0)
             return IsObject(b) ? b.steps : "not recorded yet: press Record first"
         }
         e := r[name]
@@ -3658,6 +3685,7 @@ class App {
             "pause", () => this.TogglePause(),
             "stop", () => this.Stop("button"),
             "potionsChanged", () => this.OnPotionsChanged(),
+            "potionDryChanged", () => this._CheckRarePotionSetup(),
             "saved", (page) => this.OnSaved(page),
             "calibrate", (ids) => this.OnCalibrate(ids),
             "recordRoute", (name) => this.OnRecordRoute(name),

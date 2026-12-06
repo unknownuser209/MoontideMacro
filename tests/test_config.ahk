@@ -123,6 +123,42 @@ Test_Config_CreatesIniWithDefaults() {
     } finally CfgTmpClean(d)
 }
 
+; "Not saved: Failed" (tester 2026-12-04): the temp file was written but
+; replacing settings.ini failed (FileMove's bare "Failed"): a read-only
+; settings.ini, or a sync / antivirus handle that blocks delete but not
+; write. Both must still save; a real failure must say why.
+Test_Config_SavesOverReadOnlyOrHeldIni() {
+    d := CfgTmpDir()
+    try {
+        cfg := Config.Load(d)
+        cfg.Save()
+        FileSetAttrib("+R", d "\settings.ini")
+        cfg.Set("General.sellEvery", 7)
+        cfg.Save()
+        AssertEq(Config.Load(d).Get("General.sellEvery", 0), 7, "saved over a read-only file")
+        AssertTrue(!FileExist(d "\settings.ini.tmp"), "no temp file left")
+        held := FileOpen(d "\settings.ini", "r -d")
+        try {
+            cfg.Set("General.sellEvery", 9)
+            cfg.Save()
+        } finally held.Close()
+        AssertEq(Config.Load(d).Get("General.sellEvery", 0), 9, "saved while another program holds the file")
+        AssertTrue(!FileExist(d "\settings.ini.tmp"), "no temp file left (held)")
+        held := FileOpen(d "\settings.ini", "r -rwd")
+        msg := ""
+        try {
+            cfg.Set("General.sellEvery", 11)
+            try cfg.Save()
+            catch Any as e
+                msg := e.Message
+        } finally held.Close()
+        AssertTrue(InStr(msg, "settings.ini") && msg != "Failed", "a real failure says what: " msg)
+    } finally {
+        try FileSetAttrib("-R", d "\settings.ini")
+        CfgTmpClean(d)
+    }
+}
+
 Test_Config_ExistingIniNotOverwritten() {
     d := CfgTmpDir()
     try {

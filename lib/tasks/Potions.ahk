@@ -182,8 +182,8 @@ class PotionsTask {
         "never_use", "never used by the macro (Heavenly Potion I/II, Sizemax, Sizemin)",
         "never_use_prefix", "its tile can be a never-use potion's (e.g. Heavenly Potion I with the I unread) and nothing rules that out: never used",
         "locked", "potion is locked (unlock it in Biomes & Potions > Potions)",
-        "no_desc", "potion has no desc in potions.json: copy a distinctive part of its in-game description there",
-        "desc_not_unique", "this desc is part of another potion's desc (or the other way round): make both distinct in potions.json",
+        "no_desc", "inventory description is blank: add distinctive text from the game on the Potions page and save",
+        "desc_not_unique", "the inventory descriptions overlap: make them distinct on the Potions page and save",
         "bad_event", "malformed biome event key",
         "event_done", "this biome event was already handled",
         "event_not_begun", "biome event was not claimed by this run",
@@ -309,17 +309,20 @@ class PotionsTask {
     ; Surface configuration skips before the first rare event of the run.
     CheckRareSetup() {
         if this._IsDry()
-            return
+            return false
         data := this._cfg.Data("biomes")
         if !(data is Map && data.Has("biomes") && data["biomes"] is Array)
-            return
+            return false
+        blocked := false
         for b in data["biomes"] {
             if !(b is Map && b.Has("name") && b["name"] is String)
                 continue
             biome := Biomes.Find(this._cfg, b["name"])
             if !biome["rare"] {
-                if biome["potions"].Length
+                if biome["potions"].Length {
+                    blocked := true
                     this._Log("Potions: setup needs attention for " b["name"] " has a potion list but isn't marked rare")
+                }
                 continue
             }
             for entry in biome["potions"] {
@@ -327,22 +330,27 @@ class PotionsTask {
                 qty := (entry is Map && entry.Has("qty")) ? entry["qty"] : ""
                 issue := (id = "(bad entry)") ? "bad_entry"
                     : this._safety.BiomeSetupIssue(id, PotionsTask.IsAll(qty) ? PotionsTask.AllMax : qty)
-                if (issue != "")
+                if (issue != "") {
+                    blocked := true
                     this._Log("Potions: setup needs attention for " b["name"] " / " id " (" PotionsTask._Why(issue) ")")
+                }
             }
         }
+        return blocked
     }
 
     ; ---- scheduler contract -------------------------------------------------
 
     Queue(biome, ts) {
-        if IsObject(this._pending) {
-            if (!this._pending.HasOwnProp("quest") && this._pending.ts == String(ts)
-                && Biomes.Norm(this._pending.biome) == Biomes.Norm(biome))
-                return
-            this._Report(this._pending.biome, "(all)", "skip", "superseded", "", "", "", this._IsDry())
-        }
+        old := this._pending
+        if (IsObject(old) && !old.HasOwnProp("quest") && old.ts == String(ts)
+            && Biomes.Norm(old.biome) == Biomes.Norm(biome))
+            return
         this._pending := {biome: String(biome), ts: String(ts)}
+        if IsObject(old) {
+            this._CloseInterruptedEvent(old)
+            this._Report(old.biome, "(all)", "skip", "superseded", "", "", "", this._IsDry())
+        }
     }
 
     ; A daily quest "Use N <potion>" (DailyQuestsTask): one event of n uses
@@ -361,6 +369,13 @@ class PotionsTask {
 
     CanRun(state) => IsObject(this._pending)
     HasPending() => IsObject(this._pending)
+
+    CancelPending() {
+        ev := this._pending
+        this._pending := ""
+        if IsObject(ev)
+            this._CloseInterruptedEvent(ev)
+    }
 
     Run(ctx) {
         ev := this._pending
@@ -407,6 +422,7 @@ class PotionsTask {
         dry := this._IsDry()
         if (list.Length = 0) {
             this._Log("Potions: no potion list for " biome "; nothing to use")
+            this._CloseInterruptedEvent(ev)
             return
         }
         if (SubStr(ev.ts, 1, 5) = "TEST-" && !dry) {
@@ -421,8 +437,10 @@ class PotionsTask {
             return
         }
         if this._Stopped(ctx) {
-            if !this._Requeue(ev, ctx)
+            if !this._Requeue(ev, ctx) {
                 this._SkipAll(biome, list, "aborted", dry)
+                this._CloseInterruptedEvent(ev)
+            }
             return
         }
         if (!dry && !IsObject(this.pollFn)) {
@@ -492,6 +510,14 @@ class PotionsTask {
             this._safety.MarkEventDone(key)
         } catch Any as e {
             this._Log("Potions: could not close event (" (e is Error ? e.Message : "error") ")")
+        }
+    }
+
+    _CloseInterruptedEvent(ev) {
+        if ev.HasOwnProp("resumes") {
+            key := ev.biome "|" ev.ts
+            if this._safety.IsEventOpen(key)
+                this._CloseEvent(key)
         }
     }
 
@@ -705,7 +731,7 @@ class PotionsTask {
         this._Park(cal)
         if this._safety.NameMatches(this._Ocr(this._NameRect(cal, idx)), info.name)
             return false
-        return PotionSafety.Canon(this._Ocr(cal.inv_desc_rect)) !== PotionSafety.Canon(this._lastDesc)
+        return PotionSafety.Canon(this._Ocr(cal.inv_desc_rect, this._descScale)) !== PotionSafety.Canon(this._lastDesc)
     }
 
     ; Every check for ONE Use click, then the click (runs NoTimers).
@@ -792,9 +818,9 @@ class PotionsTask {
     }
 
     _DescOk(info, cal, biome, dry) {
-        d := this._Ocr(cal.inv_desc_rect)
+        d := this._Ocr(cal.inv_desc_rect, this._descScale)
         this._lastDesc := d
-        if this._safety.DescMatches(d, info.desc)
+        if this._safety.DescMatches(d, info.desc, info.id)
             return true
         this._Report(biome, info.id, "skip", "selected_mismatch", "", "", "description OCR '" PotionsTask._Flat(d) "' lacks '" info.desc "'", dry)
         this._Error("Potions: selected item's description reads '" PotionsTask._Flat(d) "', not '" info.desc "' (" info.id "); all potion use stopped")
@@ -881,6 +907,18 @@ class PotionsTask {
     ; (another tile is selected first if needed, see _Prime), and the click
     ; only counts when the description DOES match afterwards.
     _FindTile(info, cal, ctx) {
+        this._descScale := PotionsTask.OcrScale
+        result := this._ScanTiles(info, cal, ctx)
+        if (result.reason = "select_unverified" && result.HasOwnProp("retryOcr")) {
+            ; A clipped glyph can resolve at 3x. Prove the selection again
+            ; at that scale, including both reads BEFORE any target click.
+            this._descScale := 3
+            return this._ScanTiles(info, cal, ctx)
+        }
+        return result
+    }
+
+    _ScanTiles(info, cal, ctx) {
         n := this._CfgInt("Potions.tileScan", 6, 1, 12)
         hits := [], present := []
         seen := ""
@@ -918,7 +956,7 @@ class PotionsTask {
         if (match.Length > 1)
             return {reason: "tile_ambiguous", extra: hits.Length " tiles read '" info.name "'; " match.Length " have '" info.desc "' in the description"}
         if (match.Length = 0)
-            return {reason: "select_unverified", extra: "after selecting " (hits.Length = 1 ? "the tile" : "each of the " hits.Length " tiles") " reading '" info.name "', no description had '" info.desc "' (dropped click or wrong desc; the description read '" PotionsTask._Flat(this._postDesc) "')"}
+            return {reason: "select_unverified", retryOcr: true, extra: "after selecting " (hits.Length = 1 ? "the tile" : "each of the " hits.Length " tiles") " reading '" info.name "', no description had '" info.desc "' (dropped click or wrong desc; the description read '" PotionsTask._Flat(this._postDesc) "')"}
         if (last != match[1]) {
             r := this._ClickFromOther(info, cal, match[1], present, ctx)
             if (r = "aborted")
@@ -957,11 +995,11 @@ class PotionsTask {
         pre := this._preDesc
         if !this._SelectTile(cal, k, ctx)
             return "aborted"
-        post := this._OcrStrict(cal.inv_desc_rect)
+        post := this._OcrStrict(cal.inv_desc_rect, this._descScale)
         if !post.ok
             return "nomatch"
         this._postDesc := post.text
-        return (this._safety.DescMatches(post.text, info.desc)
+        return (this._safety.DescMatches(post.text, info.desc, info.id)
             && PotionSafety.Canon(post.text) !== PotionSafety.Canon(pre)) ? "match" : "nomatch"
     }
 
@@ -974,12 +1012,12 @@ class PotionsTask {
         Loop 2 {
             if (A_Index = 2 && !this._Wait("descReread", ctx))
                 return "aborted"
-            r := this._OcrStrict(cal.inv_desc_rect)
+            r := this._OcrStrict(cal.inv_desc_rect, this._descScale)
             if !r.ok
                 return "unknown"
             if PotionsTask._Blank(r.text)
                 return "empty"
-            if this._safety.DescMatches(r.text, info.desc)
+            if this._safety.DescMatches(r.text, info.desc, info.id)
                 return "no"
             this._preDesc := r.text
         }
@@ -989,8 +1027,8 @@ class PotionsTask {
     ; True only when the selected item's description reads NON-EMPTY text
     ; that does not contain desc. Empty / failed OCR -> false (unknown).
     _DescIsOther(info, cal) {
-        t := this._Ocr(cal.inv_desc_rect)
-        return !PotionsTask._Blank(t) && !this._safety.DescMatches(t, info.desc)
+        t := this._Ocr(cal.inv_desc_rect, this._descScale)
+        return !PotionsTask._Blank(t) && !this._safety.DescMatches(t, info.desc, info.id)
     }
 
     static _Blank(s) => Trim(String(s), " `t`r`n") = ""
@@ -1342,7 +1380,8 @@ class PotionsTask {
             return false
         }
         b := Biomes.Norm(biome)
-        return (ra && b != "" && Biomes.Norm(cur) == b && String(rts) !== "" && String(rts) == String(ev.ts)) ? true : false
+        return (ra && b != "" && Biomes.Norm(cur) == b && String(rts) !== "" && String(rts) == String(ev.ts)
+            && Biomes.Find(this._cfg, biome)["rare"]) ? true : false
     }
 
     ; ---- reporting ----------------------------------------------------------

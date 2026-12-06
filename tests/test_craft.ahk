@@ -265,11 +265,11 @@ CrMake(opts := "") {
             gets["Craft.craftTarget"] := "Heavenly Potion"
         routes["cauldron"] := Map("steps", [["a", "down", 100], ["a", "up", 0]])
     }
-    for key, name in Map("cauldronRoute", "cauldron") {
+    for key, name in Map("cauldronRoute", "cauldron", "jakeRoute", "jake_workshop") {
         if !opts.Has(key)
             continue
         if (opts[key] = "DEL")
-            routes.Delete(name)
+            (routes.Has(name) && routes.Delete(name))
         else
             routes[name] := Map("steps", opts[key])
     }
@@ -1923,6 +1923,26 @@ Test_Craft_BuyHereNothingWithFishShopOff() {
 
 ; ---- stop ------------------------------------------------------------------------------
 
+Test_Craft_PreemptDoesNotRepeatAnAddAllClick() {
+    for moment in ["move 900,100", "move 1000,100"] {
+        target := moment
+        clk := {t: 1000000}
+        m := CrMake(Map("cauldron", true, "now", () => clk.t, "gets", Map("Craft.enabled", 0, "Craft.timer", 1)))
+        m.t.Reset()
+        clk.t += 10 * 60000
+        state := SchedState(), ctx := SchedCtx()
+        AssertTrue(m.t.CanRun(state), "timer is due")
+        io := m.io
+        io.DefineProp("ClickHere", {Call: (self) => (self.log.Push("click")
+            , self.log[self.log.Length - 1] = target ? ctx.RequestPreempt() : 0)})
+        m.t.Run(ctx)
+        AssertTrue(ctx.IsPreempted(), "interrupted at the intended click")
+        AssertEq(m.t.CanRun(state), target = "move 900,100", "only retry if Add All was not sent")
+        clk.t += 10 * 60000
+        AssertTrue(m.t.CanRun(state), "the next timer interval still runs")
+    }
+}
+
 Test_Craft_StopMidFlowReleasesKeysAndAborts() {
     n := 1
     while (n <= 260) {
@@ -1939,7 +1959,8 @@ Test_Craft_StopMidFlowReleasesKeysAndAborts() {
                     throw Error("'" e "' after stop at check " n)
                 i++
             }
-            AssertEq(m.t.CanRun(SchedState()), true, "aborted run is retried (stop at " n ")")
+            addSent := CrClicksAt(m.io, "move 1000,100") > 0
+            AssertEq(m.t.CanRun(SchedState()), !addSent, "retry depends on whether Add All was sent (stop at " n ")")
         }
         n += 13
     }
@@ -2054,6 +2075,23 @@ Test_Craft_NoConfirmClickUnderARobuxPrompt() {
     AssertTrue(InStr(m.wh.Desc("craft"), "not bought: a Roblox purchase prompt was up"), "the summary says why")
 }
 
+Test_Craft_RetriesWhenTheRecipeDidNotSelect() {
+    for selectsOnRetry in [false, true] {
+        m := CrMake(Map("cauldron", true))
+        io := m.io
+        logs := CrLogs(m)
+        willSelect := selectsOnRetry
+        m.t._env.ocrFn := (x, y, w, h, scale := 1) => (x = 40 && y = 286)
+            ? (willSelect && CrClicksAt(io, "move 900,100") > 1 ? "Potion of Bound" : "[ Select o Recipe ]")
+            : CrOcrRead(m.ocr, x, y, w, h)
+        m.t.Run(SchedCtx())
+        AssertEq(CrClicksAt(io, "move 900,100"), 2, "one retry after the recipe stayed unselected")
+        AssertEq(CrClicksAt(io, "move 1000,100"), selectsOnRetry ? 1 : 0, "Add All only after the recipe selects")
+        if !selectsOnRetry
+            AssertTrue(CrSaid(logs, "recipe stayed unselected"), "log names the failed step")
+    }
+}
+
 Test_Craft_CauldronClicksOnlyWithTheWorkshopOpen() {
     ; the workshop is gone after the card click: Open Recipe, Add All and the
     ; close click are never made
@@ -2118,6 +2156,33 @@ Test_Craft_CauldronCraftAfterAddAll() {
     AssertTrue(m2.io.Idx("move 800,350", m2.io.Idx("move 1000,100")) > 0, "found at 2x and clicked after Add All")
 }
 
+; Add All moves with the recipe (tester 2026-12-04, 1920x1080: Heavenly
+; Potion's longer ingredient list put the button under the recorded point,
+; "it just misses the button by going above it"). Found by its words near
+; the recorded point; the Craft search follows the found button.
+Test_Craft_CauldronAddAllFoundByItsWords() {
+    lines := [CrLine("Add All", 1000, 260), CrLine("Craft", 1000, 460)]
+    m := CrMake(Map("cauldron", true, "lines", (x, y, w, h, scale := 1) => lines))
+    logs := CrLogs(m)
+    m.t.Run(SchedCtx())
+    io := m.io
+    iAdd := io.Idx("move 1000,260")
+    AssertTrue(iAdd > 0, "Add All clicked where it reads")
+    AssertEq(io.Count("move 1000,100"), 0, "never the recorded spot above it")
+    AssertTrue(io.Idx("move 1000,460", iAdd) > iAdd, "Craft found under the moved Add All")
+    AssertTrue(CrSaid(logs, "Add All found on screen at 1000,260"), "logged where")
+    ; "Add Everything" and a 2x-only read count too; other lines never do
+    m2 := CrMake(Map("cauldron", true, "lines", (x, y, w, h, scale := 1) => scale = 2
+        ? [CrLine("Auto ADD", 900, 200), CrLine("Add Everything", 1050, 230)] : [CrLine("Auto ADD", 900, 200)]))
+    m2.t.Run(SchedCtx())
+    AssertTrue(m2.io.Idx("move 1050,230") > 0, "Add Everything read at 2x")
+    AssertEq(m2.io.Count("move 900,200"), 0, "never Auto ADD")
+    ; nothing reads: the recorded point as before
+    m3 := CrMake(Map("cauldron", true, "lines", (x, y, w, h, scale := 1) => []))
+    m3.t.Run(SchedCtx())
+    AssertTrue(m3.io.Idx("move 1000,100") > 0, "falls back to the recorded point")
+}
+
 Test_Craft_CauldronCraftRecordedPointFirst() {
     ; cauldron_craft recorded: clicked, the screen is never searched for it
     n := {reads: 0}
@@ -2129,7 +2194,7 @@ Test_Craft_CauldronCraftRecordedPointFirst() {
     iCraft := io.Idx("move 1200,100", iAdd)
     AssertTrue(iAdd > 0 && iCraft > iAdd && io.Idx("move 1100,100", iCraft) > iCraft, "Add All, the recorded Craft, the close")
     AssertEq(io.Count("move 1000,300"), 0, "not the one a screen read would give")
-    AssertEq(n.reads, 0, "no screen read with the point recorded")
+    AssertEq(n.reads, 2, "only Add All's own search reads the screen (1x, 2x): none for Craft")
     AssertTrue(InStr(m.wh.Desc("craft"), "Add All and Craft"), "reported")
     ; the found-on-screen Workshop keeps the recorded Craft point too
     p := Map("cauldron_craft", {x: 1200, y: 100}, "cauldron_add_all", {x: 1000, y: 100})
@@ -2221,4 +2286,109 @@ Test_Craft_OpenShopButtonReadsWhenMisread() {
         AssertTrue(CraftTask.OpenShopUp(t), "'" t "' is his Open Shop button")
     for t in ["Sell Fish", "Open Shop Sell Fish", "Leave", "", "Opened"]
         AssertTrue(!CraftTask.OpenShopUp(t), "'" t "' is not")
+}
+
+; ---- gears at Jake's Workshop (users asked 2026-12-05) -----------------------
+; Jake (spawn side, no portal): E, his dialog's [Open], then the same Workshop
+; window as Stella's (title 'Joke's Workshop', Gear / Aura / Item tabs, cards
+; "[T-I] Luck Glove [Right]", Open Recipe, then Add Everything and Craft).
+
+CrJake(gets := "", extra := "") {
+    g := Map("Craft.gear", 1, "Craft.gearTarget", "Luck Glove")
+    if (gets is Map)
+        for k, v in gets
+            g[k] := v
+    o := Map("toast", false, "gets", g, "jakeRoute", [["d", "down", 100], ["d", "up", 0]]
+        , "ocr", Map("600,90,200,65", "Joke's Workshop"
+            , "800,100,300,80", "[T-I] Luck Glove [Right]`nA glove with a really simple structure."))
+    if (extra is Map)
+        for k, v in extra
+            o[k] := v
+    return CrMake(o)
+}
+
+Test_Craft_GearCardTitleMatches() {
+    AssertTrue(CraftTask.IsRecipe("[T-I] Luck Glove [Right]`nA glove", "Luck Glove"), "tier and hand tags dropped")
+    AssertTrue(CraftTask.IsRecipe("[T-II] Frozen Gauntlet [Left]", "Frozen Gauntlet"), "T-II / Left")
+    AssertTrue(CraftTask.IsRecipe("[T-1] Lunar Device [Right]", "Lunar Device"), "T-1 read")
+    AssertTrue(!CraftTask.IsRecipe("[T-I] Desire Glove [Right]", "Luck Glove"), "another gear")
+    AssertTrue(CraftTask.IsRecipe("Heavenly Potion", "Heavenly Potion"), "potions as before")
+}
+
+Test_Craft_GearAtJakesWorkshop() {
+    m := CrJake()
+    logs := CrLogs(m)
+    m.t.Reset()
+    AssertEq(m.t.CanRun(SchedState()), true, "a Jake visit is due at Start")
+    m.t.Run(SchedCtx())
+    io := m.io
+    iWalk := io.Idx("down d")
+    AssertTrue(iWalk > 0, "Jake's walk")
+    AssertTrue(io.Idx("down e", iWalk) > iWalk, "E talks to Jake")
+    AssertEq(io.Count("down f"), 0, "no F (that is the cauldron's key)")
+    AssertTrue(io.Idx("type Luck Glove") > 0, "the gear typed into the search")
+    AssertTrue(io.Idx("move 950,140") > 0, "its card clicked")
+    AssertTrue(io.Idx("move 1000,100") > 0, "Add Everything clicked")
+    AssertTrue(InStr(m.wh.Desc("craft"), "Jake's Workshop"), "reported as Jake's")
+    AssertTrue(CrSaid(logs, "Luck Glove"), "logged")
+}
+
+; Jake's dialog first: its [Open] is clicked, then the Workshop opens
+Test_Craft_JakeOpenClickedInHisDialog() {
+    h := {io: ""}
+    fn := (x, y, w, h2, scale := 1) => (x "," y "," w "," h2 = "600,90,200,65")
+        ? ((IsObject(h.io) && h.io.Idx("move 870,1258")) ? "Joke's Workshop" : "")
+        : (x "," y "," w "," h2 = "800,100,300,80") ? "[T-I] Luck Glove [Right]" : ""
+    m := CrJake(, Map("ocrFn", fn, "lines", (x, y, w, h2, scale := 1) => [CrLine("[ Dpen ]", 870, 1258), CrLine("Who are you?", 1280, 1258)]))
+    h.io := m.io
+    m.t.Reset()
+    m.t.Run(SchedCtx())
+    io := m.io
+    iOpen := io.Idx("move 870,1258")
+    AssertTrue(iOpen > io.Idx("down e"), "[Open] clicked after E")
+    AssertEq(io.Count("move 1280,1258"), 0, "never Who are you?")
+    AssertTrue(io.Idx("type Luck Glove", iOpen) > iOpen, "then the search")
+}
+
+; both on: Stella's cauldron for switchMin, then Jake for switchMin, again
+Test_Craft_SwitchesBetweenPotionsAndGears() {
+    clk := {t: 3000000}
+    m := CrJake(Map("Craft.cauldron", 1, "Craft.craftTarget", "Heavenly Potion", "Craft.switchMin", 20)
+        , Map("now", () => clk.t, "cauldronRoute", [["a", "down", 100], ["a", "up", 0]]))
+    m.t.Reset()
+    AssertEq(m.t._Station(), "stella", "potions first")
+    clk.t += 19 * 60000
+    AssertEq(m.t._Station(), "stella", "19 min: still potions")
+    clk.t += 60000
+    AssertEq(m.t._Station(), "jake", "20 min: gears")
+    clk.t += 20 * 60000
+    AssertEq(m.t._Station(), "stella", "40 min: potions again")
+    clk.t += 20 * 60000
+    m.t._cauldronDue := true
+    m.t.Run(SchedCtx())
+    AssertTrue(m.io.Idx("down d") > 0 && m.io.Count("down a") = 0, "the gear phase walks to Jake only")
+    ; one side off: always the other
+    m2 := CrJake(Map("Craft.cauldron", 0), Map("now", () => clk.t))
+    m2.t.Reset()
+    clk.t += 25 * 60000
+    AssertEq(m2.t._Station(), "jake", "gears only")
+    m3 := CrJake(Map("Craft.gear", 0, "Craft.cauldron", 1), Map("now", () => clk.t))
+    m3.t.Reset()
+    clk.t += 25 * 60000
+    AssertEq(m3.t._Station(), "stella", "potions only")
+    m4 := CrJake(Map("Craft.gear", 0), Map("now", () => clk.t))
+    AssertEq(m4.t._Station(), "", "neither")
+    AssertEq(m4.t.CanRun(SchedState()), false, "nothing to do (no toast, no workshop)")
+}
+
+; no gear typed / no walk recorded: skipped and said once, nothing walked
+Test_Craft_GearNeedsTargetAndWalk() {
+    m := CrJake(Map("Craft.gearTarget", ""))
+    m.t.Reset()
+    m.t.Run(SchedCtx())
+    AssertEq(m.io.Count("down d"), 0, "no gear: no walk")
+    m2 := CrJake(Map("General.vip", 0), Map("jakeRoute", "DEL"))
+    m2.t.Reset()
+    m2.t.Run(SchedCtx())
+    AssertEq(m2.io.Count("down e"), 0, "no walk recorded: nothing pressed")
 }
