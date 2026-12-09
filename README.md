@@ -300,10 +300,18 @@ limit).
 
 ## Discord remote control
 
-Control the macro from your phone with your own Discord bot: open the
-**Plugins** tab, select **Discord Control** and press **Settings**. The page
-walks you through making the bot; the token is stored only in `settings.ini`,
-never shown or logged. A remote you set up in an older version keeps working.
+Control the macro from your phone with your own Discord bot, using the
+**Discord Control** plugin:
+
+1. Download `DiscordControl.ahk` from the release page (next to the zip).
+2. Drop it into the `plugins` folder next to `MoontideMacro.exe`.
+3. Open the **Plugins** tab, switch **Discord Control** on and restart the
+   macro.
+4. Select it, press **Settings** and follow the steps there to make your bot.
+   The token is stored only in `settings.ini`, never shown or logged.
+
+A remote you set up in an older version keeps its bot, channel and user ids:
+only steps 1-3 are needed.
 
 Commands (only from the user ids you listed): `!status`, `!stats`,
 `!screenshot`, `!log`, `!start`, `!stop`, `!pause`, `!resume`, `!help`.

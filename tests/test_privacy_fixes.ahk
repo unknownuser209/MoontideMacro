@@ -6,7 +6,7 @@
 ; Helpers here are prefixed Pf.
 #Include ..\lib\ui\UiLogic.ahk
 #Include ..\lib\LogBundle.ahk
-#Include ..\lib\plugins\discord\DiscordRemote.ahk
+#Include ..\addons\DiscordControl.ahk
 
 ; ---- the Windows user name ----------------------------------------------------
 

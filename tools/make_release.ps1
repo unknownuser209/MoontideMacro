@@ -29,6 +29,8 @@ $exclude = @(
     '^\.harness/', '^\.claude/', '^\.superpowers/', '^tests/', '^docs/', '^private/',
     # the owner's Discord bot and dev-only helpers (publish.sh drops them from the public repo too)
     '^discord_bot/', '^dev/',
+    # Discord Control: a separate file on the GitHub release (players drop it in plugins\)
+    '^addons/',
     '^\.gitattributes$', '^\.gitignore$',
     # only the plugins readme and example ship: never a player's plugins or plugins/.loaded
     '^plugins/(?!README\.txt$|example_plugin\.ahk\.txt$)',

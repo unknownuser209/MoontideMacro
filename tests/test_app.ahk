@@ -1008,7 +1008,7 @@ Test_App_LockedSkipsAskForARejoin() {
 }
 
 ; 2026-11-28: Halloween over, the orb / boss hunting plugin removed. The App
-; builds no hunt task and no hunting plugin; the chat is read for the
+; builds no hunt task and has no built-in plugin; the chat is read for the
 ; merchants only (no boss / orb lines), and a settings.ini that still has
 ; the old switches on changes none of that.
 Test_App_NoHalloweenHuntLeft() {
@@ -1019,9 +1019,8 @@ Test_App_NoHalloweenHuntLeft() {
     for name in App.Order
         AssertTrue(name != "minions", "not in App.Order")
     AssertTrue(!App.MovesAway.Has("minions"), "not in App.MovesAway")
-    for bp in App.BuiltinPlugins()
-        AssertTrue(bp[2]["id"] != "hunting", "no hunting built-in plugin")
-    AssertTrue(!IsObject(t.app.plugins.Find("hunting")), "the plugin host has no hunting entry")
+    AssertEq(App.BuiltinPlugins().Length, 0, "no built-in plugin")
+    AssertEq(t.app.plugins.Entries.Length, 0, "the plugin host starts with none")
     AssertTrue(!t.app.HasOwnProp("sinister") && !t.app.HasOwnProp("clock"), "no boss report, no clock watch")
     t.app.cfg.Set("merchant.enabled", "0")
     AssertEq(t.app._ChatOn(), false, "merchants off: no chat reads, whatever the old boss / orb switches say")

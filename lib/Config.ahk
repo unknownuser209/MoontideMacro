@@ -91,9 +91,13 @@ class Config {
 
     ; Settings that moved (old path -> new path), on load: the old value goes
     ; to the new key unless the new key is already set, then the old key is
-    ; dropped (gone from the file at the next Save). None now (the [Limited]
-    ; -> [Hunting] move of 2026-11-26 went with the hunting plugin).
-    static RenamedKeys := Map()
+    ; dropped (gone from the file at the next Save). 2026-12-08: the Discord
+    ; remote ([Remote]) became the Discord Control plugin file, whose
+    ; settings live in [Plugin.discord_remote].
+    static RenamedKeys := Map("Remote.enabled", "Plugin.discord_remote.enabled"
+        , "Remote.token", "Plugin.discord_remote.token", "Remote.channel", "Plugin.discord_remote.channel"
+        , "Remote.users", "Plugin.discord_remote.users", "Remote.prefix", "Plugin.discord_remote.prefix"
+        , "Remote.pollSec", "Plugin.discord_remote.pollSec")
 
     _DropRetired() {
         for sec in Config.RetiredSections

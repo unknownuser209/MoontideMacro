@@ -62,7 +62,9 @@
 ;   (the plugin's own settings, ini section [Plugin.<id>]), Notify(event,
 ;   title, text [, color]) (a Discord card to the webhooks that have `event`
 ;   ticked: biome, rare, merchant, ... see Config.EventTypes), Biome(),
-;   IsStarted(), Dir (the plugin's folder), Id, Name.
+;   IsStarted(), Dir (the plugin's folder), Id, Name, IsOn().
+;   Macro control: Start(), Stop(why), Resume(), Status() ({started, paused,
+;   why, task, biome, rare, upMs}), Daily(), Shot() (PNG path), LogTail(n).
 ;   For a plugin that sends the player to another server: StopTask() (the
 ;   running task halts, keys up), HoldRejoin(ms) (auto-rejoin leaves the
 ;   other server alone), BackToPrivate(), Repath(), RareHere(), Pause().
@@ -474,6 +476,20 @@ class PluginApi {
     Secret(text) => this._host.AddSecret(this.Id, text)
     ; switched on on the Plugins tab, loaded, not stopped for errors
     IsOn() => this._host.IsOn(this.Id) ? true : false
+    ; ---- macro control (2026-12-08, the Discord Control plugin) ----
+    ; Start() / Resume(): Roblox to the front, then F1 / F2 -> true when it ran
+    Start() => this._host.AppCall("PluginStart") ? true : false
+    Resume() => this._host.AppCall("PluginResume") ? true : false
+    ; Stop(why): F3; the log says "Stopped (why)"
+    Stop(why := "") => this._host.AppCall("PluginStop", why = "" ? this.Name : String(why)) ? true : false
+    ; Status() -> {started, paused, why, task, biome, rare, upMs} or ""
+    Status() => this._host.AppCall("PluginStatus")
+    ; Daily() -> the DailyStats (Day(), AllTime(), Since()) or ""
+    Daily() => this._host.AppCall("PluginDaily")
+    ; Shot() -> a PNG of the Roblox window, or ""
+    Shot() => this._host.AppCall("PluginShot")
+    ; LogTail(n) -> the last n log lines, private links and secrets removed
+    LogTail(n := 10) => this._host.AppCall("PluginLogTail", n)
     ; the macro itself (built-in plugins only; not part of the public API)
     App => this._e["builtin"] ? this._host.app : ""
 }

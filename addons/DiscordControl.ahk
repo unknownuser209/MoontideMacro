@@ -1,6 +1,11 @@
-; Discord Control: a built-in plugin (PluginHost.Builtins via App.BuiltinPlugins).
-; It ships with the macro and is listed on the Plugins tab; its settings stay
-; in [Remote] of settings.ini, where older builds kept them.
+; @moontide-plugin
+; id: discord_remote
+; name: Discord Control
+; version: 1.2.0
+; api: 1
+; class: DiscordRemotePlugin
+; author: Moontide
+; description: Control Moontide from your own Discord bot. Switch it on, restart, then press Settings.
 
 #Requires AutoHotkey v2.0
 ; ---------------------------------------------------------------------------
@@ -297,7 +302,7 @@ class DiscordRemote {
             this._holdUntil := now + DiscordRemote.ForbiddenRetryMs
             if !this._forbidLogged {
                 this._forbidLogged := true
-                this._Problem("Remote: the bot cannot see that channel (Discord: Missing Access). Press Test on Discord & Clips > Remote to see why (usually: the bot was never invited to your server). Trying again every 2 min.")
+                this._Problem("Remote: the bot cannot see that channel (Discord: Missing Access). Press Test connection in Plugins > Discord Control > Settings to see why (usually: the bot was never invited to your server). Trying again every 2 min.")
             }
             return
         }
@@ -719,11 +724,6 @@ class DiscordRemote {
 }
 
 class DiscordRemotePlugin extends MoontidePlugin {
-    ; on by default: it does nothing until "Allow commands from Discord" is
-    ; ticked, and a player who set the remote up in an older build keeps it
-    static Manifest := Map("id", "discord_remote", "name", "Discord Control", "version", "1.1.0", "author", "Moontide"
-        , "description", "Control Moontide from your own Discord bot: !status, !start, !stop, !screenshot and more."
-        , "section", "Remote", "def", 1, "settings", [])
     _client := ""
     _needsSetup := true
 
@@ -754,7 +754,7 @@ class DiscordRemotePlugin extends MoontidePlugin {
             client.Close()
     }
 
-    ; [Remote] in settings.ini (the manifest's section), as older builds saved it
+    ; [Plugin.discord_remote] in settings.ini (Config moves an older [Remote] there)
     _Settings() {
         a := this.api
         s := Map("enabled", a.Get("enabled", 0), "token", a.Get("token", "")
@@ -882,79 +882,101 @@ class DiscordRemotePlugin extends MoontidePlugin {
     }
 
     _NewClient(settings) {
-        settings["handlers"] := DiscordMacroCommands(this.api.App).Handlers()
+        settings["handlers"] := DiscordMacroCommands(this.api).Handlers()
         settings["log"] := (message) => this.api.Log(message)
         return DiscordRemote(settings)
     }
 }
 
+; The commands, through the plugin API only (PluginApi.Status / Start / ...,
+; Moontide v2.2.0 and newer; an older macro answers "update").
 class DiscordMacroCommands {
-    __New(app) {
-        this.app := app
+    __New(api) {
+        this.api := api
     }
-
+    _Has(name) => HasMethod(this.api, name)
+    static Old := "This needs Moontide Macro v2.2.0 or newer: update the macro."
     Handlers() {
         return Map(
-            "status", (args, msg) => this._RemoteStatus(),
-            "stats", (args, msg) => this._RemoteStats(args),
-            "start", (args, msg) => (this.app._FrontRoblox(), paused := this.app._started && this.app.ctx.IsPaused()
-                , this.app.Start() ? (paused ? "Resumed." : "Started.") : this.app._started ? "Already running." : "Not started: see the log."),
-            "stop", (args, msg) => (this.app.Stop("Discord") ? "Stopped." : "It was not running."),
-            "pause", (args, msg) => (this.app.Pause() ? "Paused." : "It is not running."),
-            "resume", (args, msg) => (this.app._FrontRoblox(), this.app.Resume() ? "Resumed." : "Not resumed: " (this.app._pauseReason != "" ? this.app._pauseReason : "it is not paused") "."),
-            "screenshot", (args, msg) => this._RemoteShot(),
-            "log", (args, msg) => this._RemoteLog())
+            "status", (args, msg) => this._Status(),
+            "stats", (args, msg) => this._Stats(args),
+            "start", (args, msg) => this._Start(),
+            "stop", (args, msg) => !this._Has("Stop") ? DiscordMacroCommands.Old : this.api.Stop("Discord") ? "Stopped." : "It was not running.",
+            "pause", (args, msg) => !this._Has("Pause") ? DiscordMacroCommands.Old : this.api.Pause() ? "Paused." : "It is not running.",
+            "resume", (args, msg) => this._Resume(),
+            "screenshot", (args, msg) => this._Shot(),
+            "log", (args, msg) => this._Log())
     }
-
-    _RemoteStatus() {
-        st := !this.app._started ? "Stopped" : this.app.ctx.IsPaused() ? "Paused" : "Running"
-        task := (this.app._pauseReason != "") ? this.app._pauseReason : IsObject(this.app._running) ? StrTitle(this.app._running.name) : ""
-        up := this.app._started ? this.app.Now() - this.app._startedAt : 0
-        t := "**" st "**" (task != "" ? " - " task : "")
-        if (this.app.state.biome != "")
-            t .= "`nBiome: " this.app.state.biome (this.app.state.rareActive ? " (rare)" : "")
-        if this.app._started
-            t .= "`nUptime: " DailyStats.Derived(Map("runMs", up))["uptimeText"]
+    _St() => this._Has("Status") ? this.api.Status() : ""
+    _Start() {
+        st := this._St()
+        if !IsObject(st)
+            return DiscordMacroCommands.Old
+        if (st.started && !st.paused)
+            return "Already running."
+        if st.started
+            return this.api.Resume() ? "Resumed." : "Not resumed: " (st.why != "" ? st.why : "see the log.")
+        return this.api.Start() ? "Started." : "Not started: see the log."
+    }
+    _Resume() {
+        st := this._St()
+        if !IsObject(st)
+            return DiscordMacroCommands.Old
+        if !st.started
+            return "It is not running."
+        if !st.paused
+            return "It is not paused."
+        return this.api.Resume() ? "Resumed." : "Not resumed: " (st.why != "" ? st.why : "see the log.")
+    }
+    _Status() {
+        st := this._St()
+        if !IsObject(st)
+            return DiscordMacroCommands.Old
+        state := !st.started ? "Stopped" : st.paused ? "Paused" : "Running"
+        task := (st.why != "") ? st.why : (st.task != "") ? StrTitle(st.task) : ""
+        t := "**" state "**" (task != "" ? " - " task : "")
+        if (st.biome != "")
+            t .= "`nBiome: " st.biome (st.rare ? " (rare)" : "")
+        if st.started
+            t .= "`nUptime: " DiscordMacroCommands.Uptime(st.upMs)
         return t
     }
-
+    static Uptime(ms) {
+        m := Max(0, Integer(ms)) // 60000
+        return (m >= 60) ? (m // 60) "h " Mod(m, 60) "m" : m "m"
+    }
     ; "!stats" today's numbers, "!stats all" the all-time totals
-    _RemoteStats(args := "") {
-        if !IsObject(this.app.daily)
+    _Stats(args := "") {
+        if !this._Has("Daily")
+            return DiscordMacroCommands.Old
+        d := this.api.Daily()
+        if !IsObject(d)
             return "No stats yet."
-        if (StrLower(Trim(String(args))) = "all" && HasMethod(this.app.daily, "AllTime")) {
-            since := this.app.daily.Since()
-            b := DailySummary.Build(this.app.daily.AllTime(), "")
+        if (StrLower(Trim(String(args))) = "all" && HasMethod(d, "AllTime")) {
+            since := d.Since()
+            b := DailySummary.Build(d.AllTime(), "")
             t := "**All time**" (RegExMatch(since, "^\d{8}$") ? " (since " FormatTime(since "000000", "d MMM yyyy") ")" : "")
             for f in b.fields
                 t .= "`n" f["name"] ": " f["value"]
             return t
         }
-        b := DailySummary.Build(this.app.daily.Day(), FormatTime(A_Now, "yyyyMMdd"))
+        b := DailySummary.Build(d.Day(), FormatTime(A_Now, "yyyyMMdd"))
         t := "**Today**"
         for f in b.fields
             t .= "`n" f["name"] ": " f["value"]
         return t
     }
-
-    _RemoteShot() {
-        path := ""
-        try path := Screenshot.Capture(this.app.roblox.Hwnd())
+    _Shot() {
+        if !this._Has("Shot")
+            return DiscordMacroCommands.Old
+        path := this.api.Shot()
         return (path != "" && FileExist(path)) ? {text: "Screenshot", file: path} : "Roblox is not open."
     }
-
-    _RemoteLog() {
-        lines := []
-        try {
-            for ln in StrSplit(RTrim(this.app.dash.LogText(), "`r`n"), "`n")
-                lines.Push(ln)
-        }
-        t := ""
-        i := Max(1, lines.Length - 9)
-        while (i <= lines.Length)
-            t .= RTrim(lines[i], "`r") "`n", i++
-        t := UiLogic.Scrub(t, this.app._Secrets(), true)
+    _Log() {
+        if !this._Has("LogTail")
+            return DiscordMacroCommands.Old
+        t := String(this.api.LogTail(10))
         t := StrReplace(t, "``", "'")            ; a backtick in a line would end the code block
-        return (t = "") ? "The log is empty." : "``````" SubStr(t, -1800) "``````"
+        return (Trim(t, "`r`n ") = "") ? "The log is empty." : "``````" SubStr(t, -1800) "``````"
     }
 }

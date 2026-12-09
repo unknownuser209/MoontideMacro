@@ -39,7 +39,6 @@
 #Include %A_LineFile%\..\ui\Overlay.ahk
 #Include %A_LineFile%\..\ui\Wizard.ahk
 #Include %A_LineFile%\..\FixIt.ahk
-#Include %A_LineFile%\..\plugins\discord\DiscordRemote.ahk
 #Include %A_LineFile%\..\ui\FixCard.ahk
 #Include %A_LineFile%\..\ui\WhatsNew.ahk
 ; ---------------------------------------------------------------------------
@@ -217,7 +216,7 @@ class App {
     ; The built-in plugins (lib\plugins\), always loaded: [class name, manifest].
     ; None now: the Halloween "Orb & boss hunting" one was removed 2026-11-28
     ; (the event is over); kept for a future built-in plugin.
-    static BuiltinPlugins() => [["DiscordRemotePlugin", DiscordRemotePlugin.Manifest]]
+    static BuiltinPlugins() => []
 
     __New(deps) {
         d := (deps is Map) ? deps : Map()
@@ -2026,6 +2025,44 @@ class App {
         return true
     }
     PluginRareHere() => (this.state.rareActive && !this.state.ghost) ? true : false
+
+    ; ---- macro control for plugins (PluginApi.Start / Stop / Resume / Status /
+    ; Daily / Shot / LogTail). 2026-12-08: the Discord remote became a file
+    ; players drop into plugins\ (addons\DiscordControl.ahk), which only has
+    ; the plugin API; Start / Resume bring Roblox to the front first, as F1 does.
+    PluginStart() {
+        try this._FrontRoblox()
+        return this.Start() ? true : false
+    }
+    PluginStop(why := "plugin") => this.Stop(why) ? true : false
+    PluginResume() {
+        try this._FrontRoblox()
+        return this.Resume() ? true : false
+    }
+    PluginStatus() => {started: this._started ? true : false
+        , paused: (this._started && this.ctx.IsPaused()) ? true : false
+        , why: this._pauseReason, task: IsObject(this._running) ? this._running.name : ""
+        , biome: this.state.biome, rare: this.state.rareActive ? true : false
+        , upMs: this._started ? this.Now() - this._startedAt : 0}
+    PluginDaily() => this.HasOwnProp("daily") ? this.daily : ""
+    PluginShot() {
+        path := ""
+        try path := Screenshot.Capture(this.roblox.Hwnd())
+        return (path != "" && FileExist(path)) ? path : ""
+    }
+    ; the last n lines of the log view, private links and secrets scrubbed
+    PluginLogTail(n := 10) {
+        lines := []
+        try {
+            for ln in StrSplit(RTrim(this.dash.LogText(), "`r`n"), "`n")
+                lines.Push(RTrim(ln, "`r"))
+        }
+        t := ""
+        i := Max(1, lines.Length - Max(1, Integer(n)) + 1)
+        while (i <= lines.Length)
+            t .= lines[i] "`n", i++
+        return UiLogic.Scrub(t, this._Secrets(), true)
+    }
 
     ; The aura equipped now, from the Roblox log (ObbyTask's Sailor swap).
     _AuraNow() {
