@@ -711,3 +711,44 @@ Test_Title_AfterTheNovemberUpdate() {
     for s in ["Collections", "Logs", "Close", "Shop"]
         AssertTrue(!RegExMatch(s, Input.TitleLogsRe), "not " s)
 }
+
+; The shared screens with a Daily Rewards popup of their own item.
+class TdDailyScreen extends TdScreen {
+    daily := TdLeft("Daily Rewards popup")
+    TitleItem() => {up: () => "", close: (l, c) => 0}
+    DailyItem() => this.daily.Item()
+}
+
+; live 2026-12-08 18:01: the Daily Rewards popup came up at the daily reset,
+; during fishing. The tidy after fishing reads only the purchase prompt, yet
+; it marked the title fresh, and the launch gate returned before its Daily
+; Rewards read: the cauldron walk ran under the popup (portal missed 3 of 3,
+; nothing crafted).
+Test_App_DailyGateAfterTheFishingTidy() {
+    for nextName in ["craft", "fishing"] {
+        scr := TdDailyScreen()
+        fish := TdTask("fishing", 50), other := TdTask("craft", 99)
+        tasks := (nextName = "craft") ? Map("fishing", fish, "craft", other) : Map("fishing", fish)
+        t := AppTestMake(Map("tasks", tasks, "tidyScreen", scr))
+        t.app.Start()
+        Tidy.Run("fishing", t.app._TidyItems(fish), SchedCtx(), (m) => 0)    ; reads nothing, as live
+        AssertEq(scr.fulls[scr.fulls.Length], false, nextName ": the fishing tidy is the small one")
+        t.app.Tick()
+        AssertEq(t.launched.Length, 1, nextName ": launched")
+        ; before fishing too: the catch card under the popup did not read (18:01:41)
+        AssertEq(scr.daily.closed, 1, nextName ": the popup is closed before the launch")
+        AssertTrue(TdLogIdx(t.ui.logs, "Daily Rewards: claimed and closed") > 0, nextName ": logged")
+    }
+}
+
+Test_App_DailyGateNotReadTwiceAfterAFullTidy() {
+    scr := TdDailyScreen()
+    scr.daily := TdLeft("")                               ; not up
+    fish := TdTask("fishing", 50), other := TdTask("craft", 99)
+    t := AppTestMake(Map("tasks", Map("fishing", fish, "craft", other), "tidyScreen", scr))
+    t.app.Start()
+    Tidy.Run("sell", t.app._TidyItems(TdTask("sell", 10)), SchedCtx(), (m) => 0)   ; the full tidy reads it
+    t.app.Tick()
+    AssertEq(t.launched.Length, 1, "launched")
+    AssertEq(scr.daily.ups, 0, "the full tidy just read the screens: no second read")
+}

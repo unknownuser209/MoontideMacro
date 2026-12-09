@@ -45,6 +45,7 @@ ScProbes(over := "") {
         "scale", () => 100,
         "hdr", () => 0,
         "logAge", () => 30,
+        "logCount", () => 12,
         "calMissing", () => [],
         "calPreset", () => "",
         "procs", (n) => false,
@@ -394,4 +395,18 @@ Test_SetupCheck_WritableProbe() {
     } finally {
         DirDelete(d, true)
     }
+}
+
+Test_SetupCheck_ManyOldRobloxLogs() {
+    ; the macro lists the Roblox log folder every second (LogWatch.PickLog):
+    ; thousands of old logs make every tick slow (a tester, 2026-12-07)
+    res := SetupCheck.Run(ScGoodCfg(), ScProbes())
+    AssertEq(ScFind(res, "logcount"), "", "a few logs: no row")
+    res := SetupCheck.Run(ScGoodCfg(), ScProbes(Map("logCount", () => 2400)))
+    r := ScFind(res, "logcount")
+    AssertTrue(IsObject(r), "a row")
+    AssertEq(r.level, "warn", "warns")
+    AssertTrue(InStr(r.detail, "2400") > 0, "says how many")
+    res := SetupCheck.Run(ScGoodCfg(), ScProbes(Map("logCount", () => ScThrow())))
+    AssertEq(ScFind(res, "logcount"), "", "an unreadable folder: no row, no throw")
 }

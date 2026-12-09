@@ -196,6 +196,7 @@ class ObbyTask {
 
     name := "obby"
     priority := 5
+    _titleSeen := false          ; the storage's title read and nothing closed it since (_Open, _ShutStorage)
     wear := ObbyTask.Sailor      ; the aura PutOnSailor puts on (always Sailor in the macro; tests swap others)
     _logMute := false            ; _LogPick saw no log line after an equip (this swap): no more equips
     logoOk := false              ; first result accepted when its name is an unreadable logo (_FindTile)
@@ -1471,8 +1472,20 @@ class ObbyTask {
                 continue
             }
             if !this._Panel(c) {
+                ; its title read before and no click closed it: neither
+                ; reading now is a cover, not a closed window (live 2026-12-08
+                ; 01:26: taken for closed, left open over the cauldron walk;
+                ; 03:55: the sell failed under it and the macro rejoined).
+                ; Looked at again for TitleWaitMs first.
+                if (this._titleSeen && !tries && !toggled && waited < ObbyTask.TitleWaitMs) {
+                    if !env.Wait(ObbyTask.TitlePollMs, ctx)
+                        return false
+                    waited += ObbyTask.TitlePollMs
+                    continue
+                }
                 if (tries && !toggled)
                     CalHealth.Ok("aura_close", c.aura_close)
+                this._titleSeen := false
                 return true
             }
             if (waited < ObbyTask.TitleWaitMs) {
@@ -1496,8 +1509,10 @@ class ObbyTask {
             if !env.Wait(ObbyTask.MenuMs, ctx)
                 return false
         }
-        if !(this._Open(c) || this._Panel(c))
+        if !(this._Open(c) || this._Panel(c)) {
+            this._titleSeen := false
             return true
+        }
         env.Log("obby: the Aura Storage window would not close: close it yourself (its X, top right)")
         env.Report("errors", "Aura Storage left open", "The Aura Storage window would not close: close it yourself (its X, top right).", 0xE74C3C)
         return false
@@ -1514,6 +1529,7 @@ class ObbyTask {
         this._titleRead := t                    ; for the log when it never reads
         if !RegExMatch(t, ObbyTask.StorageRe)
             return false
+        this._titleSeen := true                 ; open for sure until _ShutStorage says closed
         UiStuck.Ok("aura storage")              ; its title read: the storage works
         return true
     }
@@ -1656,8 +1672,12 @@ class ObbyTask {
     _OpenWait(c) {
         if this._Open(c)
             return true
+        ; live 2026-12-08 01:26 and 03:55: the title had read, then for an
+        ; instant neither it nor the panel did (something over the whole
+        ; window): refused within 1 s, no swap. Its title seen in this swap:
+        ; re-read as long, panel or not.
         waited := 0
-        while (waited < ObbyTask.TitleWaitMs && this._Panel(c)) {
+        while (waited < ObbyTask.TitleWaitMs && (this._Panel(c) || this._titleSeen)) {
             this._env.Wait(ObbyTask.TitlePollMs)
             waited += ObbyTask.TitlePollMs
             if this._Open(c)
@@ -1686,6 +1706,10 @@ class ObbyTask {
             this._abort := true
             this._why := "the Aura Storage window is not open (its title did not read): not clicked"
             this._env.Log("obby: " this._why)
+            ; what covered it, for the next look (2026-12-08: no frame of either miss)
+            shot := HasMethod(this._env.io, "Shot") ? this._env.io.Shot() : ""
+            if (shot != "")
+                this._env.Log("obby: screen when the Aura Storage title did not read saved to " shot)
             return true
         }
         return false

@@ -158,6 +158,13 @@ class SetupCheck {
             add("logs", "Roblox logs", "ok", "the Roblox log is readable and recent (" SetupCheck._Ago(la.v) " ago)")
         else
             add("logs", "Roblox logs", "ok", "a Roblox log was found (last written " SetupCheck._Ago(la.v) " ago)")
+        ; the macro lists this folder every second (LogWatch.PickLog): with
+        ; thousands of old logs every tick is slow and tasks start late (a
+        ; tester, 2026-12-07)
+        lc := call("logCount", () => SetupCheck._LogCount())
+        if (lc.ok && IsNumber(lc.v) && lc.v > SetupCheck.LogManyFiles)
+            add("logcount", "Roblox log folder", "warn", lc.v " old log files are in the Roblox log folder; the macro looks through it every second, so it runs slow"
+                , "Close Roblox, then delete the files in %LOCALAPPDATA%\Roblox\logs")
 
         ; ---- private server link (never printed) ---------------------------
         link := IsObject(cfg) ? Trim(String(cfg.Get("General.privateServer", ""))) : ""
@@ -302,6 +309,14 @@ class SetupCheck {
     }
 
     ; seconds since the newest Roblox *_Player_* log was written, "" = none
+    static LogManyFiles := 300
+    static _LogCount() {
+        n := 0
+        Loop Files, EnvGet("LOCALAPPDATA") "\Roblox\logs\*.log", "F"
+            n++
+        return n
+    }
+
     static _LogAge() {
         dir := EnvGet("LOCALAPPDATA") "\Roblox\logs"
         p := LogWatch.PickLog(dir)

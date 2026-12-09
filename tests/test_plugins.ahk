@@ -296,8 +296,9 @@ Test_Plugins_RealCheckCatchesBrokenCode() {
 ; install has no plugin switch; an old settings.ini's Plugins.hunting is
 ; dropped on load (Config.RetiredKeys) and a file plugin may not take the
 ; id; a host with no built-ins boots, scans and lists the plugins\ ones.
-Test_Plugins_NoBuiltinPlugins() {
-    AssertEq(App.BuiltinPlugins().Length, 0, "no built-in plugin")
+Test_Plugins_OnlyDiscordControlIsBuiltIn() {
+    AssertEq(App.BuiltinPlugins().Length, 1, "one built-in plugin")
+    AssertEq(App.BuiltinPlugins()[1][2]["id"], "discord_remote", "Discord Control (2026-12-08)")
     d := PlTmp()
     try {
         c := Config.Load(d)
@@ -312,10 +313,10 @@ Test_Plugins_NoBuiltinPlugins() {
         PlPut(Plugins.Dir(d) "\fast.ahk", PlHeader("fast", "PlTestPlugin"))
         h := PluginHost({cfg: c, root: d, builtins: App.BuiltinPlugins(), validate: (r, es) => {ok: true, text: ""}, resolve: (n) => PluginHost.Resolve(n)})
         h.Boot()
-        AssertEq(h.Entries.Length, 0, "Boot: nothing built in")
+        AssertEq(h.Entries.Length, 1, "Boot: Discord Control only")
         h.BootExternal()
-        AssertEq(h.Entries.Length, 1, "the plugins\ file listed")
-        AssertEq(h.Entries[1]["builtin"], false, "not a built-in")
+        AssertEq(h.Entries.Length, 2, "the plugins\ file listed")
+        AssertEq(h.Entries[2]["builtin"], false, "not a built-in")
         AssertTrue(!IsObject(h.Find("hunting")), "no hunting entry")
     } finally DirDelete(d, true)
 }
@@ -346,7 +347,7 @@ Test_Plugins_TabListsPluginsAndErrors() {
         PlPut(Plugins.Dir(dir) "\nice.ahk", PlHeader("nice", "PlTestPlugin", "; setting: speed | int | 30 | Speed`n; setting: loud | bool | 0 | Loud`n; setting: key | secret |  | Key`n"))
         PlPut(Plugins.Dir(dir) "\broken.ahk", "oops")
         cfg := Config.Load(dir)
-        host := PluginHost({cfg: cfg, root: dir, builtins: App.BuiltinPlugins(), validate: (r, es) => PlCheckFake(es), resolve: (n) => PluginHost.Resolve(n)})
+        host := PluginHost({cfg: cfg, root: dir, builtins: [], validate: (r, es) => PlCheckFake(es), resolve: (n) => PluginHost.Resolve(n)})
         host.Boot(), host.BootExternal()
         d := Dashboard(cfg, Map("plugins", () => host))
         AssertTrue(Dashboard.HubOf("Plugins") != Dashboard.HubOf("Quests"), "Plugins has its own hub")

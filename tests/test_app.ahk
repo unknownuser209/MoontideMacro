@@ -1008,7 +1008,7 @@ Test_App_LockedSkipsAskForARejoin() {
 }
 
 ; 2026-11-28: Halloween over, the orb / boss hunting plugin removed. The App
-; builds no hunt task and has no built-in plugin; the chat is read for the
+; builds no hunt task and no hunting plugin; the chat is read for the
 ; merchants only (no boss / orb lines), and a settings.ini that still has
 ; the old switches on changes none of that.
 Test_App_NoHalloweenHuntLeft() {
@@ -1019,8 +1019,9 @@ Test_App_NoHalloweenHuntLeft() {
     for name in App.Order
         AssertTrue(name != "minions", "not in App.Order")
     AssertTrue(!App.MovesAway.Has("minions"), "not in App.MovesAway")
-    AssertEq(App.BuiltinPlugins().Length, 0, "no built-in plugin")
-    AssertEq(t.app.plugins.Entries.Length, 0, "the plugin host starts with none")
+    for bp in App.BuiltinPlugins()
+        AssertTrue(bp[2]["id"] != "hunting", "no hunting built-in plugin")
+    AssertTrue(!IsObject(t.app.plugins.Find("hunting")), "the plugin host has no hunting entry")
     AssertTrue(!t.app.HasOwnProp("sinister") && !t.app.HasOwnProp("clock"), "no boss report, no clock watch")
     t.app.cfg.Set("merchant.enabled", "0")
     AssertEq(t.app._ChatOn(), false, "merchants off: no chat reads, whatever the old boss / orb switches say")
@@ -1049,4 +1050,57 @@ Test_App_UnlockRunKeepsTheSkipStreak() {
     t2.app.cfg.Set("merchant.enabled", "0")
     t2.app._OnChatMerchant("Mari")
     AssertEq(m.notified.Length, 0, "merchants off: no visit queued")
+}
+
+; A log poll that takes `ms` on the App's clock (a PC whose Roblox log folder
+; lists slowly).
+class AppSlowLw extends AppFakeLw {
+    Poll() {
+        this.clk.t += this.ms
+        return super.Poll()
+    }
+}
+
+AppTestSlowTicks(ms, n) {
+    t := AppTestMake()
+    lw := AppSlowLw()
+    lw.clk := t.clk, lw.ms := ms
+    t.app.lw := lw
+    Loop n {
+        t.clk.t += 1000                      ; the next log poll is due
+        t.app.Tick()
+    }
+    hits := []
+    for line in t.ui.logs
+        if InStr(line, "tick: slow")
+            hits.Push(line)
+    return hits
+}
+
+Test_App_SlowTicksAreLoggedOncePerWindow() {
+    ; a tester's 1366x768 PC, 2026-12-07 23:15: "task: recovery start", then
+    ; nothing for 48 min while biomes still logged, lines written minutes
+    ; after their stamp. Ticks longer than their period starve the task
+    ; thread, and nothing in the log said how long a tick took.
+    hits := AppTestSlowTicks(3000, 40)       ; 40 ticks of 3 s, 160 s on the clock
+    AssertTrue(hits.Length >= 1, "said")
+    AssertTrue(hits.Length <= 3, "once per window, not per tick (" hits.Length ")")
+    AssertTrue(InStr(hits[1], "3000 ms") > 0, "the longest tick: " hits[1])
+    AssertTrue(InStr(hits[1], "log poll 3000 ms") > 0, "and what took it: " hits[1])
+}
+
+Test_App_FastTicksSayNothing() {
+    AssertEq(AppTestSlowTicks(20, 200).Length, 0, "20 ms ticks: no line")
+    ; a slow tick now and then (a focus wait, a webhook post) is no pattern
+    t := AppTestMake()
+    lw := AppSlowLw()
+    lw.clk := t.clk, lw.ms := 0
+    t.app.lw := lw
+    Loop 120 {
+        lw.ms := (Mod(A_Index, 40) = 0) ? 2500 : 5
+        t.clk.t += 1000
+        t.app.Tick()
+    }
+    for line in t.ui.logs
+        AssertTrue(!InStr(line, "tick: slow"), "3 slow ticks in 2 min: no line")
 }

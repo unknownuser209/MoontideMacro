@@ -79,10 +79,6 @@ class HelpTexts {
         add("Medal.cooldownSec", "The shortest time between two clips.")
         add("Summary.enabled", "Sends one message a day with what the macro did, to the webhooks that have Stop ticked.")
         add("Summary.time", "When the daily summary is sent (24 hour clock, for example 23:55).")
-        add("Remote.enabled", "Lets you control the macro from Discord with commands like !status, !start and !stop. Needs a Discord bot.")
-        add("Remote.channel", "The id of the Discord channel the bot listens in (Developer Mode on, right-click the channel, Copy Channel ID).")
-        add("Remote.users", "The Discord user ids allowed to send commands, separated by commas. Everyone else is ignored.")
-        add("Remote.prefix", "What commands start with, for example ! for !status.")
         ; schedule
         add("Schedule.enabled", "Starts and stops the macro by itself at the times below.")
         add("Schedule.start", "When to start (24 hour clock, for example 22:00).")

@@ -526,7 +526,7 @@ Test_App_ObbyIntervalFromSettings() {
     AssertEq(t.app.state.obbyIntervalMs, 1200000, "Start applies it too")
 }
 
-; ---- v1.6 services (lib\Stats.ahk, Schedule.ahk, DailySummary.ahk, Remote.ahk)
+; ---- v1.6 services (lib\Stats.ahk, Schedule.ahk, DailySummary.ahk, Discord command handlers)
 
 class AfFakeSched {
     __New() {
@@ -589,7 +589,7 @@ Test_App_V16_SummaryNeedsAStopWebhook() {
 
 Test_App_V16_RemoteCommands() {
     t := AppTestMake()
-    h := t.app._RemoteHandlers()
+    h := DiscordMacroCommands(t.app).Handlers()
     AssertTrue(InStr(h["status"].Call("", ""), "Stopped"), "status while stopped")
     AssertEq(h["start"].Call("", ""), "Started.", "start")
     AssertTrue(t.app._started, "running")
@@ -606,7 +606,7 @@ Test_App_V16_RemoteCommands() {
 Test_App_RemoteLogKeepsTheCodeBlock() {
     t := AppTestMake()
     t.app.dash := {LogText: (s) => "12:00 one`r`n12:01 read: '``````x``'`r`n"}
-    r := t.app._RemoteHandlers()["log"].Call("", "")
+    r := DiscordMacroCommands(t.app).Handlers()["log"].Call("", "")
     AssertEq(SubStr(r, 1, 3), "``````", "opens a block")
     AssertEq(SubStr(r, -3), "``````", "closes it")
     AssertTrue(!InStr(SubStr(r, 4, StrLen(r) - 6), "``"), "no backtick inside (" r ")")
@@ -618,7 +618,7 @@ Test_App_RemoteStatsAllTime() {
     t := AppTestMake()
     t.app.daily := DailyStats(A_Temp "\vesper_allstats_" A_TickCount ".json")
     t.app.daily.Add("fishCaught", 3)
-    h := t.app._RemoteHandlers()
+    h := DiscordMacroCommands(t.app).Handlers()
     r := h["stats"].Call("all", "")
     AssertTrue(InStr(r, "**All time** (since "), "all-time title with since (" r ")")
     AssertTrue(InStr(r, "Fish caught: 3"), "all-time fish")
@@ -710,7 +710,7 @@ Test_App_V17_ScheduleWaitsForARouteTool() {
 ; review 2026-11-12: !start while paused resumed but said "Started."
 Test_App_V17_RemoteStartWhilePausedSaysResumed() {
     t := AppTestMake()
-    h := t.app._RemoteHandlers()
+    h := DiscordMacroCommands(t.app).Handlers()
     t.app.Start()
     t.app.Pause()
     AssertEq(h["start"].Call("", ""), "Resumed.", "resumed")

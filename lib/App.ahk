@@ -32,7 +32,6 @@
 #Include %A_LineFile%\..\Stats.ahk
 #Include %A_LineFile%\..\Schedule.ahk
 #Include %A_LineFile%\..\DailySummary.ahk
-#Include %A_LineFile%\..\Remote.ahk
 #Include %A_LineFile%\..\SetupCheck.ahk
 #Include %A_LineFile%\..\CalTest.ahk
 #Include %A_LineFile%\..\LogBundle.ahk
@@ -40,6 +39,7 @@
 #Include %A_LineFile%\..\ui\Overlay.ahk
 #Include %A_LineFile%\..\ui\Wizard.ahk
 #Include %A_LineFile%\..\FixIt.ahk
+#Include %A_LineFile%\..\plugins\discord\DiscordRemote.ahk
 #Include %A_LineFile%\..\ui\FixCard.ahk
 #Include %A_LineFile%\..\ui\WhatsNew.ahk
 ; ---------------------------------------------------------------------------
@@ -217,7 +217,7 @@ class App {
     ; The built-in plugins (lib\plugins\), always loaded: [class name, manifest].
     ; None now: the Halloween "Orb & boss hunting" one was removed 2026-11-28
     ; (the event is over); kept for a future built-in plugin.
-    static BuiltinPlugins() => []
+    static BuiltinPlugins() => [["DiscordRemotePlugin", DiscordRemotePlugin.Manifest]]
 
     __New(deps) {
         d := (deps is Map) ? deps : Map()
@@ -247,7 +247,6 @@ class App {
         ; v1.6 services (Boot "normal" makes the real ones; tests may pass them)
         this.daily := App._Dep(d, "daily", "")       ; DailyStats: today / this run / 30 days
         this.sched := App._Dep(d, "schedule", "")    ; RunSchedule
-        this.remote := ""                            ; DiscordRemote while Remote.enabled
         this._wizard := ""
         this._wizLang := ""          ; a language picked in the setup wizard (restart on close)
         this._whatsNew := ""
@@ -1064,6 +1063,8 @@ class App {
         if this._inTick
             return
         this._inTick := true
+        t0 := this.Now()
+        this._pollMs := 0
         try {
             this._TickBody()
         } catch Any as e {
@@ -1071,6 +1072,7 @@ class App {
         } finally {
             this._inTick := false
         }
+        try this._TickTime(this.Now() - t0, t0)
         ; the task thread only once the Tick is done (bug hunt 2026-11-27:
         ; armed inside it, the -1 timer ran the task ON TOP of the Tick, so
         ; _inTick stayed set until the task returned: one fishing task of 18
@@ -1086,6 +1088,36 @@ class App {
                 this._TickError(e)
             }
         }
+    }
+
+    ; A Tick that takes longer than TickMs comes again the moment it ends,
+    ; and the task thread under it only runs in the gaps (measured: 400 ms
+    ; ticks leave a task 13-17 % of its speed, and each short wait in the
+    ; task then costs a whole tick). A tester's 1366x768 PC, 2026-12-07
+    ; 23:15: "task: recovery start", then nothing for 48 min while biomes
+    ; still logged, and log lines written minutes after their stamp. The
+    ; log never said how long a tick took: SlowTickMin slow ones in
+    ; SlowTickWindowMs are said once per window, with the log poll's share.
+    static SlowTickMs := 500
+    static SlowTickWindowMs := 60000
+    static SlowTickMin := 10
+    _slow := {from: "", n: 0, all: 0, max: 0, poll: 0}
+    _TickTime(ms, now) {
+        s := this._slow
+        if (s.from = "")
+            s.from := now
+        s.all++
+        if (ms > App.SlowTickMs) {
+            s.n++
+            if (ms > s.max)
+                s.max := ms, s.poll := this._pollMs
+        }
+        if (now - s.from < App.SlowTickWindowMs)
+            return
+        if (s.n >= App.SlowTickMin)
+            this.Log(Format("tick: slow: {} of {} checks in the last {} s took over {} ms (longest {} ms, log poll {} ms of it): tasks start and run late on this PC"
+                , s.n, s.all, (now - s.from) // 1000, App.SlowTickMs, s.max, s.poll))
+        this._slow := {from: "", n: 0, all: 0, max: 0, poll: 0}
     }
 
     _TickError(e) {
@@ -1107,6 +1139,7 @@ class App {
         if (!walking && (this._lastPoll == "" || now - this._lastPoll >= App.LogPollMs)) {
             this._lastPoll := now
             this.PollLogs()
+            this._pollMs := this.Now() - now
         }
         if !walking {
             ; an error here stops every Discord message without a word: say it
@@ -1607,7 +1640,8 @@ class App {
                 }
         scr := this._TidyScreen()
         if IsObject(scr)
-            try items.Push(this._FreshItem(scr.TidyItem(task.name != "fishing"), "title"))   ; the title screen is read first
+            try items.Push(this._FreshItem(scr.TidyItem(task.name != "fishing"), "title"   ; the title screen is read first
+                , task.name != "fishing" ? "daily" : ""))                                  ; only the full one reads Daily Rewards
         ; an aura with skills takes E, the talk key (ObbyTask.SkillAuraItem, live
         ; 2026-11-28: Tree House on, every sell walk missed Captain Flarg): off
         ; before the next walk; not between catches
@@ -1624,14 +1658,17 @@ class App {
 
     ; A tidy item whose up() reading nothing marks `key` fresh (_Fresh): the
     ; launch right after it does not read the same screen again.
-    _FreshItem(it, key) {
+    _FreshItem(it, key, key2 := "") {
         up := it.up
-        return {up: () => this._Mark(up.Call(), key), close: it.close}
+        return {up: () => this._Mark(up.Call(), key, key2), close: it.close}
     }
 
-    _Mark(v, key) {
-        if (v = "" || v = 0)
+    _Mark(v, key, key2 := "") {
+        if (v = "" || v = 0) {
             this._freshAt[key] := this.Now()
+            if (key2 != "")
+                this._freshAt[key2] := this.Now()
+        }
         return v
     }
 
@@ -1661,17 +1698,24 @@ class App {
         scr := this._TidyScreen()
         if !(IsObject(scr) && HasMethod(scr, "TitleItem"))
             return
-        if this._Fresh("title")                 ; the tidy just read it: not up (as a read finding nothing)
-            return
-        try {
-            it := scr.TitleItem()
-            if (it.up.Call() = "")
-                return
-            r := it.close.Call("title screen", CleanupCtx(this.ctx))
-            if (r >= 0)
-                this.Log(r = 1 ? "title screen: clicked Play" : "title screen: clicked Play, it is still up")
-        }
-        this._DailyGate(scr)
+        ; the tidy just read it: not up (as a read finding nothing)
+        if !this._Fresh("title")
+            try {
+                it := scr.TitleItem()
+                if (it.up.Call() != "") {
+                    r := it.close.Call("title screen", CleanupCtx(this.ctx))
+                    if (r >= 0)
+                        this.Log(r = 1 ? "title screen: clicked Play" : "title screen: clicked Play, it is still up")
+                }
+            }
+        ; The tidy after fishing reads the title and the purchase prompt
+        ; only, yet a fresh title used to skip this read too. Live
+        ; 2026-12-08 18:01: the popup came up at the daily reset during
+        ; fishing, the catch card under it did not read, and the cauldron
+        ; walk ran under it (portal missed 3 of 3, nothing crafted). Only
+        ; the full tidy's clean read skips it.
+        if !this._Fresh("daily")
+            this._DailyGate(scr)
     }
 
     ; Before a launch too: the Daily Rewards popup (it shows after a join)
@@ -2665,8 +2709,6 @@ class App {
     ; ---- dashboard callbacks ----------------------------------------------------
 
     OnSaved(page) {
-        if (page = "Remote")
-            this._RemoteSetup()
         qi := this.cfg.Get("General.questIntervalMin", 30)
         if (IsInteger(qi) && qi > 0)
             this.state.questIntervalMs := qi * 60000
@@ -3131,10 +3173,10 @@ class App {
         }
     }
 
-    ; ---- v1.6 services: stats, schedule, daily summary, Discord remote --------------
+    ; ---- v1.6 services: stats, schedule, daily summary --------------
 
     ; Normal start only (tests build them by hand): the day counters, the
-    ; schedule, the remote, and one 500 ms service timer that runs while the
+    ; schedule, and one 500 ms service timer that runs while the
     ; macro is stopped too.
     StartServices() {
         if !IsObject(this.daily) {
@@ -3144,7 +3186,6 @@ class App {
         this.state.onBump := ObjBindMethod(this, "_DailyAdd")
         if !IsObject(this.sched)
             this.sched := RunSchedule(this.cfg, this.root "\data\schedule_state.txt")
-        this._RemoteSetup()
         SetTimer(ObjBindMethod(this, "ServiceTick"), 500)
     }
 
@@ -3153,18 +3194,16 @@ class App {
             this.daily.Add(key, n)
     }
 
-    ; Never throws (a timer). Remote polling waits while a timed walk plays:
+    ; Never throws (a timer). Plugin hooks wait while a timed walk plays:
     ; a request there would hold its key down longer (see _TickBody).
     ServiceTick() {
-        ; mid-reel: everything here can wait the ~8 s (remote HTTP polls,
+        ; mid-reel: everything here can wait the ~8 s (plugin hooks,
         ; webhook posts, the stats page); its own timestamps run
         ; each step on the first tick after the reel
         if Input.InReel
             return
         now := A_TickCount
-        if (IsObject(this.remote) && !Input.InRoute)
-            this._ServiceStep("remote", () => this.remote.Tick())
-        ; plugins' OnTick (not mid-reel or mid-walk, like the remote)
+        ; plugins' OnTick waits for walks and reels
         if (IsObject(this.plugins) && !Input.InRoute)
             this._ServiceStep("plugins", () => this.plugins.Call("OnTick"))
         ; the run's tick sends Discord messages, but it only runs while the
@@ -3320,104 +3359,6 @@ class App {
         if HasMethod(this.daily, "AllTime")
             all := App.WithDerived(this.daily.AllTime()), since := this.daily.Since()
         this.dash.SetStatsPage(App.WithDerived(this.daily.Day()), App.WithDerived(this.daily.Session()), hist, all, since)
-    }
-
-    ; ---- Discord remote ----
-
-    _RemoteSetup() {
-        this.remote := ""
-        if !this.cfg.Get("Remote.enabled", 0)
-            return
-        r := DiscordRemote(this._RemoteDeps())
-        if !r.Enabled {
-            this.Log("Remote: needs the bot token, the channel id and at least one user id (Discord & Clips > Remote)")
-            return
-        }
-        this.remote := r
-        this.Log("Remote: listening for commands in your Discord channel")
-    }
-
-    _RemoteDeps() {
-        c := this.cfg
-        return Map("token", c.Get("Remote.token", ""), "channelId", Trim(c.Get("Remote.channel", "")), "allowedIds", c.Get("Remote.users", "")
-            , "prefix", c.Get("Remote.prefix", "!"), "pollSec", c.Get("Remote.pollSec", 5)
-            , "log", (t) => this.Log(RegExMatch(t, "i)^Remote:") ? t : "Remote: " t), "handlers", this._RemoteHandlers())
-    }
-
-    _RemoteHandlers() {
-        return Map(
-            "status", (args, msg) => this._RemoteStatus(),
-            "stats", (args, msg) => this._RemoteStats(args),
-            "start", (args, msg) => (this._FrontRoblox(), paused := this._started && this.ctx.IsPaused()
-                , this.Start() ? (paused ? "Resumed." : "Started.") : this._started ? "Already running." : "Not started: see the log."),
-            "stop", (args, msg) => (this.Stop("Discord") ? "Stopped." : "It was not running."),
-            "pause", (args, msg) => (this.Pause() ? "Paused." : "It is not running."),
-            "resume", (args, msg) => (this._FrontRoblox(), this.Resume() ? "Resumed." : "Not resumed: " (this._pauseReason != "" ? this._pauseReason : "it is not paused") "."),
-            "screenshot", (args, msg) => this._RemoteShot(),
-            "log", (args, msg) => this._RemoteLog())
-    }
-
-    _RemoteStatus() {
-        st := !this._started ? "Stopped" : this.ctx.IsPaused() ? "Paused" : "Running"
-        task := (this._pauseReason != "") ? this._pauseReason : IsObject(this._running) ? StrTitle(this._running.name) : ""
-        up := this._started ? this.Now() - this._startedAt : 0
-        t := "**" st "**" (task != "" ? " - " task : "")
-        if (this.state.biome != "")
-            t .= "`nBiome: " this.state.biome (this.state.rareActive ? " (rare)" : "")
-        if this._started
-            t .= "`nUptime: " DailyStats.Derived(Map("runMs", up))["uptimeText"]
-        return t
-    }
-
-    ; "!stats" today's numbers, "!stats all" the all-time totals
-    _RemoteStats(args := "") {
-        if !IsObject(this.daily)
-            return "No stats yet."
-        if (StrLower(Trim(String(args))) = "all" && HasMethod(this.daily, "AllTime")) {
-            since := this.daily.Since()
-            b := DailySummary.Build(this.daily.AllTime(), "")
-            t := "**All time**" (RegExMatch(since, "^\d{8}$") ? " (since " FormatTime(since "000000", "d MMM yyyy") ")" : "")
-            for f in b.fields
-                t .= "`n" f["name"] ": " f["value"]
-            return t
-        }
-        b := DailySummary.Build(this.daily.Day(), FormatTime(A_Now, "yyyyMMdd"))
-        t := "**Today**"
-        for f in b.fields
-            t .= "`n" f["name"] ": " f["value"]
-        return t
-    }
-
-    _RemoteShot() {
-        path := ""
-        try path := Screenshot.Capture(this.roblox.Hwnd())
-        return (path != "" && FileExist(path)) ? {text: "Screenshot", file: path} : "Roblox is not open."
-    }
-
-    _RemoteLog() {
-        lines := []
-        try {
-            for ln in StrSplit(RTrim(this.dash.LogText(), "`r`n"), "`n")
-                lines.Push(ln)
-        }
-        t := ""
-        i := Max(1, lines.Length - 9)
-        while (i <= lines.Length)
-            t .= RTrim(lines[i], "`r") "`n", i++
-        t := UiLogic.Scrub(t, this._Secrets(), true)
-        t := StrReplace(t, "``", "'")            ; a backtick in a line would end the code block
-        return (t = "") ? "The log is empty." : "``````" SubStr(t, -1800) "``````"
-    }
-
-    ; Dashboard "Test connection" with the saved settings (blocking, a button).
-    OnTestRemote() {
-        r := DiscordRemote(this._RemoteDeps())
-        if !r.Enabled
-            return "Not tested: save the bot token, the channel id and a user id first"
-        res := r.Test()
-        if (res.ok && IsObject(this.remote))
-            try this.remote.Reset()
-        return res.msg
     }
 
     ; Settings > Look "Apply": a new theme needs new windows, so the macro
@@ -3701,7 +3642,6 @@ class App {
             "logBundle", (shots := false) => this.OnLogBundle(shots),
             "wizard", () => this.OpenWizard(),
             "sendSummary", () => this.SendSummary(),
-            "testRemote", () => this.OnTestRemote(),
             "restart", () => this.OnRestart(),
             "plugins", () => this.plugins,
             "pluginRestart", () => this.OnPluginRestart(),

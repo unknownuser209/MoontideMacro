@@ -44,6 +44,9 @@ class ObStore {
         this.openAtStart := false    ; the storage is open already (left open)
         this.closeDrop := 0          ; clicks on its X the game drops (the first n)
         this.titleMiss := 0          ; reads of its open title that miss (a banner over it)
+        this.coverAfter := -1        ; title reads that pass before something covers the whole window (-1 never)
+        this.coverReads := 0         ; ... and title reads it then stays covered for (title and panel unread)
+        this._titleOk := 0
         this.daily := false          ; the Daily Rewards popup is up
         this.dailyDrop := 0          ; clicks on its X the game drops (the first n)
         this.dailyOnType := false    ; it comes up at the first typed search (mid-swap)
@@ -170,11 +173,20 @@ class ObStore {
         if (x = ObbyTask.QuestExitBox.x && y = ObbyTask.QuestExitBox.y)
             return s.quest ? this.questExit : ""
         sb := ObbyTask.StorageBox
-        if (x = 20 + sb.dx && y = 20 + sb.dy)
-            return (s.open && !s.prompt && this.titleMiss-- <= 0) ? "Auro Storage" : ""
+        covered := s.open && this.coverAfter >= 0 && this._titleOk >= this.coverAfter && this.coverReads > 0
+        if (x = 20 + sb.dx && y = 20 + sb.dy) {
+            if covered {
+                this.coverReads--
+                return ""
+            }
+            if !(s.open && !s.prompt && this.titleMiss-- <= 0)
+                return ""
+            this._titleOk++
+            return "Auro Storage"
+        }
         pn := ObbyTask.PanelBox
         if (x = 300 + pn.dx && y = 300 + pn.dy)
-            return (s.open && !s.prompt) ? "[ Information ]" : ""
+            return (s.open && !s.prompt && !covered) ? "[ Information ]" : ""
         sx := ObbyTask.SearchBox
         if (x = 20 + sx.dx && y = 20 + sx.dy)
             return s.open ? s.search : ""
@@ -1122,6 +1134,32 @@ Test_Obby_BannerOverTheTitleIsWaitedOut() {
     AssertEq(o.s.State().eq, "Sailor", "Sailor worn")
     AssertTrue(!QmObbyLogHas(o.logs, "title did not read"), "no title failure")
     AssertTrue(!o.s.State().open, "closed")
+}
+
+Test_Obby_CoverOverTheOpenStorageIsWaitedOut() {
+    ; live 2026-12-08 01:26 and 03:55: the storage was open (its title had
+    ; read), then for an instant neither its title nor its panel read:
+    ; "not open (its title did not read): not clicked" within 1 s, no swap
+    o := QmObbyTask("Glock")
+    o.s.coverAfter := 1, o.s.coverReads := 8
+    sw := o.t.PutOnSailor(SchedCtx())
+    AssertTrue(sw.ok, "Sailor on")
+    AssertEq(o.s.State().eq, "Sailor", "Sailor worn")
+    AssertTrue(!QmObbyLogHas(o.logs, "title did not read"), "no title failure")
+    AssertTrue(!o.s.State().open, "closed")
+}
+
+Test_Obby_StorageCoveredAtTheCloseIsNotLeftOpen() {
+    ; the same two runs: the close right after saw neither title nor panel,
+    ; took the storage for closed and left it open (01:26: over the whole
+    ; cauldron walk; 03:55: the sell failed and the macro rejoined)
+    o := QmObbyTask("Glock")
+    o.s.coverAfter := 1, o.s.coverReads := 40
+    sw := o.t.PutOnSailor(SchedCtx())
+    AssertTrue(!sw.ok, "no swap under the cover")
+    AssertTrue(QmObbyLogHas(o.logs, "title did not read"), "logged")
+    AssertTrue(!o.s.State().open, "closed once the cover went")
+    AssertEq(QmClicksAt(o.io, "300,300"), 0, "Equip / Unequip never clicked")
 }
 
 Test_Obby_TitleNeverReadsSidebarButtonClosesIt() {

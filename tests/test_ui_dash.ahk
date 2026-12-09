@@ -626,7 +626,7 @@ Test_Hubs_EveryPageOnce() {
         , ["Farming", "bolt", "Fishing,Craft,Merchants,Limbo"]
         , ["Quests & events", "star", "Quests,Obby & Memory,Biome items"]
         , ["Biomes & Potions", "moon", "Biomes & Potions,Potions"]
-        , ["Discord & Clips", "bell", "Webhooks,Clips,Summary,Remote"]
+        , ["Discord & Clips", "bell", "Webhooks,Clips,Summary"]
         , ["Plugins", "puzzle", "Plugins,Plugin settings,Plugin page"]
         , ["Settings", "gear", "Settings,Look,Schedule,Profiles"]
         , ["Help", "info", "Check,Calibrate,Tools,Dev tools,Credits"]]
@@ -1844,8 +1844,7 @@ Test_Dashboard_V16Pages() {
         cb := Map("checkSetup", () => (calls.Push("check"), [{level: "ok", name: "Roblox open", detail: "1920x1080 fullscreen", fix: ""}
                 , {level: "warn", name: "Focus", detail: "PC Manager is running", fix: "Close it"}, {level: "fail", name: "Private server", detail: "not set", fix: "Paste your link"}])
             , "logBundle", (shots := false) => (calls.Push(shots ? "zip+shots" : "zip"), {ok: 1, path: dir "\logs\support_1.zip", msg: ""})
-            , "sendSummary", () => "Sent to 1 webhook"
-            , "testRemote", () => "Connected as Bot")
+            , "sendSummary", () => "Sent to 1 webhook")
         d := Dashboard(cfg, cb)
         ; Check & help
         d._CheckNow()
@@ -1871,22 +1870,7 @@ Test_Dashboard_V16Pages() {
         d.Ctrl("Schedule.maxHours").Value := "6"
         AssertTrue(d.SavePage("Schedule"), "schedule saved")
         AssertEq(Config.Load(dir).Get("Schedule.start", ""), "21:00", "start written")
-        ; Remote: ids checked, token secret
-        d.Ctrl("Remote.enabled").Value := 1
-        d.Ctrl("Remote.channel").Value := "123456789012345678"
-        d.Ctrl("Remote.users").Value := "234567890123456789"
-        AssertEq(d.SavePage("Remote"), false, "on without a token refused")
-        tok := "MTIzNDU2Nzg5.FAKE.TOKENtokenTOKEN1234"
-        d.Ctrl("remoteToken").Value := tok
-        d.Ctrl("Remote.users").Value := "abc"
-        AssertEq(d.SavePage("Remote"), false, "user id not a number refused")
-        d.Ctrl("Remote.users").Value := "234567890123456789, 345678901234567890"
-        AssertTrue(d.SavePage("Remote"), "remote saved")
-        AssertEq(Config.Load(dir).Get("Remote.token", ""), tok, "token stored")
-        AssertEq(d.Ctrl("remoteToken").Value, "", "token field emptied")
-        AssertTrue(!InStr(d.Ctrl("remoteTokenMask").Text, "TOKENtoken"), "token masked")
-        d.Log("leak " tok)
-        AssertTrue(!InStr(d.LogText(), tok), "token scrubbed from the log")
+        AssertEq(Dashboard.PageIndex("Remote"), 0, "Discord Control has no base settings page")
         ; Stats
         day := Map("fishCaught", 42, "fishFailed", 8, "reelRate", 84, "fishPerHour", 12.25, "uptimeText", "3h 26m")
         d.SetStatsPage(day, Map(), [{label: "12 Nov", m: day}])

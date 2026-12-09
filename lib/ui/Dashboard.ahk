@@ -195,10 +195,10 @@ class Dashboard {
     static H := 680
     ; Internal page names (SavePage / tests); the user sees TabLabel(name).
     static Pages := ["Run", "Fishing", "Craft", "Quests", "Merchants", "Biomes & Potions", "Biome items", "Obby & Memory", "Webhooks", "Calibrate", "Settings", "Tools", "Limbo", "Clips", "Dev tools"
-        , "Stats", "Summary", "Remote", "Check", "Schedule", "Credits", "Log", "Profiles", "Potions", "Look"
+        , "Stats", "Summary", "Check", "Schedule", "Credits", "Log", "Profiles", "Potions", "Look"
         , "Plugins", "Plugin settings", "Plugin page"]
     static Builders := ["_PageRun", "_PageFishing", "_PageCraft", "_PageQuests", "_PageMerchants", "_PageBiomes", "_PageBiomeItems", "_PageObbyMemory", "_PageWebhooks", "_PageCalibrate", "_PageSettings", "_PageTools", "_PageLimbo", "_PageClips", "_PageDevTools"
-        , "_PageStats", "_PageSummary", "_PageRemote", "_PageCheck", "_PageSchedule", "_PageCredits", "_PageLog", "_PageProfiles", "_PagePotions", "_PageLook"
+        , "_PageStats", "_PageSummary", "_PageCheck", "_PageSchedule", "_PageCredits", "_PageLog", "_PageProfiles", "_PagePotions", "_PageLook"
         , "_PagePlugins", "_PagePluginSettings", "_PagePluginPage"]
     static Subtitles := [
         "Status at a glance. F1 start  " Chr(0xB7) "  F2 pause / resume  " Chr(0xB7) "  F3 stop",
@@ -218,7 +218,6 @@ class Dashboard {
         "Send fake events through the running macro (dry run only).",
         "Today, this run and the last 7 days.",
         "One Discord message a day with what the macro did.",
-        "Control the macro from Discord with your own bot.",
         "Check what the macro can see on your PC, and make a log zip for support.",
         "Start and stop by the clock, or stop after a number of hours.",
         "Who made " Brand.Name ".",
@@ -237,7 +236,7 @@ class Dashboard {
         {name: "Farming", icon: "bolt", pages: ["Fishing", "Craft", "Merchants", "Limbo"]},
         {name: "Quests & events", icon: "star", pages: ["Quests", "Obby & Memory", "Biome items"]},
         {name: "Biomes & Potions", icon: "moon", pages: ["Biomes & Potions", "Potions"]},
-        {name: "Discord & Clips", icon: "bell", pages: ["Webhooks", "Clips", "Summary", "Remote"]},
+        {name: "Discord & Clips", icon: "bell", pages: ["Webhooks", "Clips", "Summary"]},
         {name: "Plugins", icon: "puzzle", pages: ["Plugins", "Plugin settings", "Plugin page"]},
         {name: "Settings", icon: "gear", pages: ["Settings", "Look", "Schedule", "Profiles"]},
         {name: "Help", icon: "info", pages: ["Check", "Calibrate", "Tools", "Dev tools", "Credits"]}
@@ -268,7 +267,7 @@ class Dashboard {
     static HeadRows := [172, 187]          ; y of the upper / lower caption row (14 px each)
     static EventPitch := 28
     static EventBoxDx := 6
-    static LogPage := 22                  ; Pages index of "Log" (23 until the Hunting page went, 2026-11-28)
+    static LogPage := Dashboard.PageIndex("Log")
     ; animation look
     static PulseDark := "B5772A"       ; darker gold the Running pill pulses to
     static StarC := "F7F1E8"
@@ -6160,88 +6159,6 @@ class Dashboard {
 
     ; "HH:mm" 24 h (one-digit hour allowed)
     static TimeOk(s) => RegExMatch(Trim(String(s)), "^([01]?\d|2[0-3]):[0-5]\d$") ? true : false
-
-    ; ---- page: Remote (Discord & Clips) -----------------------------------------
-
-    _PageRemote(p) {
-        g := this._gui
-        this._Panel(204, 152, 396, 464, "Discord bot", "Your own Discord bot reads one channel and runs commands from the user ids below only. "
-            . "The token is secret: stored only in settings.ini, never shown or logged.")
-        this._BoolField(220, 186, "Allow commands from Discord", "Remote.enabled", 0)
-        Theme.Label(g, "x220 y228 w160 h20", "Bot token")
-        this._rmEdit := Theme.Edit(g, 380, 224, 136, 28, "", "Password")
-        this._rmEdit.OnEvent("Change", ObjBindMethod(this, "_MarkDirty", p))
-        Theme.Button(g, "x524 y224 w60 h28", "Clear", (*) => this._RmClear(), "quiet")
-        this._rmMask := Theme.Label(g, "x380 y254 w204 h18", "", "small")
-        this._ids["remoteToken"] := this._rmEdit, this._ids["remoteTokenMask"] := this._rmMask
-        this._StrField(220, 280, "Channel id", "Remote.channel", "", 204, 160)
-        this._StrField(220, 318, "Allowed user ids", "Remote.users", "", 204, 160)
-        this._StrField(220, 356, "Command prefix", "Remote.prefix", "!", 40, 160)
-        Theme.Button(g, "x220 y402 w170 h30", "Test connection", (*) => this._RemoteTest())
-        this._ids["remoteStatus"] := Theme.Label(g, "x220 y442 w364 h56", "", "muted")
-        Theme.Label(g, "x220 y516 w364 h80", "Several user ids: separate them with commas.", "muted")
-        this._Panel(616, 152, 396, 464, "Set it up")
-        Theme.Label(g, "x632 y184 w364 h300", "1. discord.com/developers: New Application, then Bot: Reset Token and paste it here.`n`n"
-            . "2. On the same Bot page turn on MESSAGE CONTENT INTENT.`n`n"
-            . "3. OAuth2 > URL Generator: tick bot, then View Channels, Send Messages, Attach Files and Read Message History. Open the link and add the bot to your server.`n`n"
-            . "4. Discord Settings > Advanced: Developer Mode on. Right-click your channel: Copy Channel ID. Right-click yourself: Copy User ID.", "body", Theme.CardBg)
-        Theme.Label(g, "x632 y500 w364 h16", "COMMANDS", "caps", Theme.CardBg)
-        Theme.Label(g, "x632 y520 w364 h80", "!status   !stats   !screenshot   !log`n!start   !stop   !pause   !resume   !help", "body", Theme.CardBg)
-        p.load := ObjBindMethod(this, "_RemoteLoad")
-        p.save := ObjBindMethod(this, "_RemoteSave")
-        p.validate := ObjBindMethod(this, "_RemoteCheck")
-        this._SaveBar(p)
-    }
-
-    _RemoteLoad() {
-        this._rmWipe := false
-        this._rmEdit.Value := ""
-        cur := this.cfg.Get("Remote.token", "")
-        Theme.SetText(this._rmMask, cur = "" ? I18n.T("(not set)") : UiLogic.MaskSecret(cur))
-    }
-
-    _RmClear() {
-        this._rmWipe := true
-        this._rmEdit.Value := ""
-        Theme.SetText(this._rmMask, I18n.T("(clear on Save)"))
-        this._MarkDirty("Remote")
-    }
-
-    _RemoteSave() {
-        cur := this.cfg.Get("Remote.token", "")
-        new := this._rmWipe ? "" : UiLogic.NewSecret(cur, this._rmEdit.Value)
-        this.cfg.Set("Remote.token", new)
-        this._rmWipe := false
-        this._rmEdit.Value := ""
-        Theme.SetText(this._rmMask, new = "" ? I18n.T("(not set)") : UiLogic.MaskSecret(new))
-        return ""
-    }
-
-    ; "" or why Remote cannot be saved. Ids: Discord snowflakes (15-21 digits).
-    _RemoteCheck() {
-        ch := Trim(this.Ctrl("Remote.channel").Value)
-        users := Trim(this.Ctrl("Remote.users").Value)
-        if (ch != "" && !RegExMatch(ch, "^\d{15,21}$"))
-            return "remote: the channel id is a long number (right-click the channel, Copy Channel ID)"
-        for u in StrSplit(users, ",", " `t")
-            if (u != "" && !RegExMatch(u, "^\d{15,21}$"))
-                return "remote: user ids are long numbers separated by commas"
-        pre := Trim(this.Ctrl("Remote.prefix").Value)
-        if (StrLen(pre) < 1 || StrLen(pre) > 3 || InStr(pre, " "))
-            return "remote: the prefix is 1 to 3 characters, like !"
-        if this.Ctrl("Remote.enabled").Value {
-            tok := this._rmWipe ? "" : UiLogic.NewSecret(this.cfg.Get("Remote.token", ""), this._rmEdit.Value)
-            if (tok = "" || ch = "" || users = "")
-                return "remote: needs the bot token, the channel id and at least one user id"
-        }
-        return ""
-    }
-
-    _RemoteTest() {
-        Theme.SetText(this._ids["remoteStatus"], I18n.T("Testing..."))
-        r := this._Fire("testRemote")
-        Theme.SetText(this._ids["remoteStatus"], UiLogic.Scrub(r = "" ? I18n.T("Not tested: the macro is not ready") : r, this._Secrets()))
-    }
 
     ; ---- page: Check & help (Help) ----------------------------------------------
 

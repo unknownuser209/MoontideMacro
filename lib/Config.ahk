@@ -333,15 +333,6 @@ class Config {
         su["enabled"] := "0"
         su["time"] := "23:55"         ; HH:mm, local time
         d["Summary"] := su
-        ; Discord remote control (lib/Remote.ahk): a bot polls one channel.
-        rm := Config._CIMap()
-        rm["enabled"] := "0"
-        rm["token"] := ""             ; SECRET: the bot token, never shown or logged
-        rm["channel"] := ""           ; channel id the bot reads
-        rm["users"] := ""             ; comma list of Discord user ids allowed to command
-        rm["prefix"] := "!"
-        rm["pollSec"] := "5"
-        d["Remote"] := rm
         ; Auto-updater (lib/Updater.ahk). repo empty = no update checks at all.
         up := Config._CIMap()
         up["repo"] := "unknownuser209/MoontideMacro"   ; GitHub owner/name whose Releases to follow ("" = never check)

@@ -1,7 +1,126 @@
 #Requires AutoHotkey v2.0
-; Tests for lib\Remote.ahk (Discord remote control). Offline: the http seam
+; Tests for lib\plugins\discord\DiscordRemote.ahk (Discord remote control). Offline: the http seam
 ; hands out fake WinHttp requests; nothing ever reaches Discord.
-#Include ..\lib\Remote.ahk
+#Include ..\lib\plugins\discord\DiscordRemote.ahk
+
+Test_Remote_BaseDoesNotRequireDiscordControl() {
+    app := FileRead(A_ScriptDir "\..\lib\App.ahk", "UTF-8")
+    AssertTrue(!RegExMatch(app, "im)^#Include[^\r\n]*\\Remote\.ahk\b"), "the base macro can load without the remote script")
+}
+
+Test_Remote_BaseHasNoBotControlPage() {
+    AssertTrue(!HasMethod(Dashboard.Prototype, "_PageRemote"), "the base dashboard has no Discord control page")
+    AssertTrue(!HasMethod(App.Prototype, "_RemoteHandlers"), "the base app has no Discord command handlers")
+}
+
+; it ships with the macro (a built-in): an add-on file left out of the
+; release zip reached no player
+Test_Remote_PluginIsBuiltIn() {
+    for b in App.BuiltinPlugins()
+        if (b[2]["id"] = "discord_remote") {
+            AssertEq(b[1], "DiscordRemotePlugin", "loadable class")
+            AssertEq(b[2]["section"], "Remote", "settings stay where older builds saved them")
+            AssertEq(b[2]["def"], 1, "on by default: an old remote setup keeps working")
+            rel := FileRead(A_ScriptDir "\..\tools\make_release.ps1", "UTF-8")
+            AssertTrue(!InStr(rel, "'^lib/plugins") && !InStr(rel, "'^addons/"), "not left out of the release")
+            return
+        }
+    AssertTrue(false, "Discord Control is a built-in plugin")
+}
+
+Test_Remote_PluginUsesOnlyThePluginApi() {
+    src := FileRead(A_ScriptDir "\..\lib\plugins\discord\DiscordRemote.ahk", "UTF-8")
+    AssertTrue(!InStr(src, "_host"), "no reach into the plugin host's insides")
+}
+
+Test_Remote_PluginReadsOldSettingsAndHidesTheToken() {
+    dir := PlTmp()
+    try {
+        cfg := Config.Load(dir)
+        cfg.Set("Remote.enabled", 1), cfg.Set("Remote.token", RemK.Tok), cfg.Set("Remote.channel", RemK.Chan)
+        cfg.Set("Remote.users", RemK.Me)
+        host := PluginHost({cfg: cfg, root: dir, builtins: [["DiscordRemotePlugin", DiscordRemotePlugin.Manifest]]})
+        host.Boot()
+        AssertTrue(host.IsOn("discord_remote"), "on without a click")
+        s := host.Obj("discord_remote")._Settings()
+        AssertEq(s["enabled"], 1, "enabled read")
+        AssertEq(s["channelId"], RemK.Chan, "channel read")
+        AssertEq(s["allowedIds"], RemK.Me, "users read")
+        found := false
+        for x in host.Secrets()
+            found := found || (x = RemK.Tok)
+        AssertTrue(found, "the token is a secret: kept out of the log and the support zip")
+    } finally
+        try DirDelete(dir, true)
+}
+
+Test_Remote_PluginUsesSavedSettingsAndStopsPolling() {
+    srv := RemFakeSrv()
+    api := RemPluginApi()
+    plugin := RemTestPlugin()
+    plugin.srv := srv
+    plugin.api := api
+    plugin.OnTick()
+    AssertEq(srv.reqs.Length, 0, "remote setting is off")
+
+    plugin.enabled := true
+    plugin.ReloadSettings()
+    plugin.OnTick()
+    AssertEq(srv.Open(), 1, "enabled remote starts polling")
+    first := srv.Last()
+    AssertTrue(InStr(first.url, "/channels/" RemK.Chan "/messages?"), "uses the saved channel")
+
+    plugin.OnOff()
+    AssertTrue(first.aborted, "disabling aborts the pending request")
+    plugin.enabled := false
+    plugin.OnTick()
+    AssertEq(srv.reqs.Length, 1, "disabled remote does not poll again")
+}
+
+Test_Remote_PluginOwnsSettingsPage() {
+    dir := PlTmp()
+    dash := ""
+    try {
+        cfg := Config.Load(dir)
+        host := PluginHost({cfg: cfg, root: dir, builtins: [["DiscordRemotePlugin", DiscordRemotePlugin.Manifest]]})
+        host.Boot()
+        plugin := host.Obj("discord_remote")
+        AssertTrue(IsObject(plugin), "the built-in is loaded")
+        cfg.Set("Remote.channel", RemK.Chan)
+        dash := Dashboard(cfg, Map("plugins", () => host))
+        AssertTrue(dash.OpenPluginPage("discord_remote"), "settings open via Plugins")
+        AssertEq(plugin._channel.Value, RemK.Chan, "saved channel still loads")
+        plugin._enabled.Value := 1
+        plugin._users.Value := ", ,"
+        plugin._token.Value := RemK.Tok
+        AssertTrue(!dash.SavePage("Plugin page"), "at least one actual user is required")
+        plugin._users.Value := RemK.Me
+        AssertTrue(dash.SavePage("Plugin page"), "valid fields save")
+        AssertEq(Config.Load(dir).Get("Remote.token", ""), RemK.Tok, "token is saved")
+        AssertEq(plugin._token.Value, "", "token field is cleared")
+        AssertTrue(!InStr(plugin._mask.Text, RemK.Tok), "token is masked")
+        dash.Log("secret " RemK.Tok)
+        AssertTrue(!InStr(dash.LogText(), RemK.Tok), "token is scrubbed from logs")
+    } finally {
+        try IsObject(dash) && dash.Destroy()
+        try DirDelete(dir, true)
+    }
+}
+
+class RemPluginApi {
+    App := ""
+    Log(text) {
+    }
+    Secret(text) {
+    }
+}
+
+class RemTestPlugin extends DiscordRemotePlugin {
+    enabled := false
+
+    _Settings() => Map("enabled", this.enabled, "token", RemK.Tok
+        , "channelId", RemK.Chan, "allowedIds", RemK.Me, "http", () => this.srv.New())
+}
 
 ; ---- helpers (names must not start with Test_) -----------------------------
 

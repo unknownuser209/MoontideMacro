@@ -155,7 +155,7 @@ The sidebar hubs:
 - **Plugins** (its own hub, below): the plugins you add.
 - **Biomes & Potions**: **Biomes** (the rare biome list and the potions used for
   each) and **Potions** (the potion list, unlock, descriptions and safety caps).
-- **Discord & Clips**: Discord, Clips, **Daily summary**, **Remote**. Under
+- **Discord & Clips**: Discord, Clips and **Daily summary**. Under
   Discord, **Rare aura alert** (off by default): a new aura you roll that is
   as rare as the number you set (1 in 10,000,000 by default) or rarer goes to
   the webhooks with Rare ticked, with a screenshot, and pings the user ID you
@@ -300,22 +300,10 @@ limit).
 
 ## Discord remote control
 
-Control the macro from your phone with your own Discord bot (**Discord & Clips >
-Remote**):
-
-1. https://discord.com/developers: **New Application**, then **Bot**: **Reset
-   Token** and paste the token into the macro. It is stored only in
-   `settings.ini`, never shown or logged.
-2. On the Bot page turn on **MESSAGE CONTENT INTENT**.
-3. **OAuth2 > URL Generator**: tick `bot`, then View Channels, Send Messages,
-   Attach Files and Read Message History. Open the link and add the bot to your
-   server.
-4. Discord **Settings > Advanced > Developer Mode** on. Right-click your channel:
-   **Copy Channel ID**. Right-click yourself: **Copy User ID**. Paste both.
-5. Save, then **Test connection**. It says what is wrong: a bot that is not in
-   any server yet gets an invite link to open, and a Message Content intent that
-   is off is pointed out. If the bot loses access while the macro runs, it tries
-   again every 2 minutes, so fixing it in Discord needs no restart.
+Control the macro from your phone with your own Discord bot: open the
+**Plugins** tab, select **Discord Control** and press **Settings**. The page
+walks you through making the bot; the token is stored only in `settings.ini`,
+never shown or logged. A remote you set up in an older version keeps working.
 
 Commands (only from the user ids you listed): `!status`, `!stats`,
 `!screenshot`, `!log`, `!start`, `!stop`, `!pause`, `!resume`, `!help`.

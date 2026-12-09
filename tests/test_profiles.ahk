@@ -176,7 +176,7 @@ Test_Profiles_ImportSkipsSecretAndUnknownKeys() {
         AssertEq(back.ok, 1, "export imports back")
         AssertEq(cfg2.Get("General.sellEvery", 0), 42, "round trip keeps sellEvery")
         AssertEq(cfg2.Get("General.privateServer", "x"), "", "round trip carries no link")
-        AssertEq(cfg2.Get("Remote.token", "x"), "", "round trip carries no token")
+        AssertEq(cfg2.Get("Remote.token", ""), "", "round trip carries no token")
         AssertEq(Profiles.Import(cfg2, src "\missing.ini").ok, 0, "a missing file is refused")
         FileAppend("just text`r`n", src "\junk.ini", "UTF-8")
         AssertEq(Profiles.Import(cfg2, src "\junk.ini").msg, "Nothing imported: no settings found in that file", "a file without settings")
@@ -200,7 +200,7 @@ Test_Profiles_DashboardPage() {
     d := ""
     try {
         cfg := PfCfg(dir)
-        AssertEq(Dashboard.Pages[23], "Profiles", "Profiles keeps its index (later pages are appended after it; 24 until the Hunting page went, 2026-11-28)")
+        AssertEq(Dashboard.Pages[Dashboard.LogPage + 1], "Profiles", "Profiles follows Log")
         AssertEq(Dashboard.Builders[Dashboard.PageIndex("Profiles")], "_PageProfiles", "its builder")
         AssertEq(Dashboard.Pages[Dashboard.LogPage], "Log", "LogPage unchanged")
         AssertEq(Dashboard.Hubs[Dashboard.HubOf("Profiles")].name, "Settings", "in the Settings hub")

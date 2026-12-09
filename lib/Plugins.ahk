@@ -472,6 +472,8 @@ class PluginApi {
     Pause() => this._host.AppCall("Pause")
     ; Secret(text): kept out of the log, the log view and the support zip
     Secret(text) => this._host.AddSecret(this.Id, text)
+    ; switched on on the Plugins tab, loaded, not stopped for errors
+    IsOn() => this._host.IsOn(this.Id) ? true : false
     ; the macro itself (built-in plugins only; not part of the public API)
     App => this._e["builtin"] ? this._host.app : ""
 }

@@ -1,5 +1,8 @@
+; Discord Control: a built-in plugin (PluginHost.Builtins via App.BuiltinPlugins).
+; It ships with the macro and is listed on the Plugins tab; its settings stay
+; in [Remote] of settings.ini, where older builds kept them.
+
 #Requires AutoHotkey v2.0
-#Include %A_LineFile%\..\Json.ahk
 ; ---------------------------------------------------------------------------
 ; DiscordRemote: control the macro from one Discord channel through the
 ; user's OWN bot. REST polling only (https://discord.com/api/v10), no
@@ -178,6 +181,14 @@ class DiscordRemote {
     }
 
     ; ---- the timer ---------------------------------------------------------
+
+    Close() {
+        this._halted := true
+        request := this._inflight
+        this._inflight := ""
+        if IsObject(request)
+            try request.req.Abort()
+    }
 
     Tick() {
         if (!this.Enabled || this._halted)
@@ -380,6 +391,8 @@ class DiscordRemote {
             list.InsertAt(i + 1, m)
         }
         for m in list {
+            if this._halted
+                return
             id := DiscordRemote._Get(m, "id")
             if !DiscordRemote.IdLess(this._lastId, id)
                 continue
@@ -702,5 +715,246 @@ class DiscordRemote {
             DllCall("RtlMoveMemory", "Ptr", pv, "Ptr", buf.Ptr, "UPtr", buf.Size)
         }
         return arr
+    }
+}
+
+class DiscordRemotePlugin extends MoontidePlugin {
+    ; on by default: it does nothing until "Allow commands from Discord" is
+    ; ticked, and a player who set the remote up in an older build keeps it
+    static Manifest := Map("id", "discord_remote", "name", "Discord Control", "version", "1.1.0", "author", "Moontide"
+        , "description", "Control Moontide from your own Discord bot: !status, !start, !stop, !screenshot and more."
+        , "section", "Remote", "def", 1, "settings", [])
+    _client := ""
+    _needsSetup := true
+
+    OnTick() {
+        if this._needsSetup {
+            this._needsSetup := false
+            settings := this._Settings()
+            if (IsObject(settings) && settings["enabled"]) {
+                client := this._NewClient(settings)
+                if client.Enabled {
+                    this._client := client
+                    this.api.Log("Listening for commands in your Discord channel")
+                } else
+                    this.api.Log("Set the bot token, channel ID and at least one user ID in Plugins > Discord Control > Settings")
+            }
+        }
+        if IsObject(this._client)
+            this._client.Tick()
+    }
+
+    OnOff() => this.ReloadSettings()
+
+    ReloadSettings() {
+        client := this._client
+        this._client := ""
+        this._needsSetup := true
+        if IsObject(client)
+            client.Close()
+    }
+
+    ; [Remote] in settings.ini (the manifest's section), as older builds saved it
+    _Settings() {
+        a := this.api
+        s := Map("enabled", a.Get("enabled", 0), "token", a.Get("token", "")
+            , "channelId", Trim(a.Get("channel", "")), "allowedIds", a.Get("users", "")
+            , "prefix", a.Get("prefix", "!"), "pollSec", a.Get("pollSec", 5))
+        try a.Secret(s["token"])                 ; kept out of the log, its view and the support zip
+        return s
+    }
+
+    TestConnection() {
+        settings := this._Settings()
+        if !IsObject(settings)
+            return "Discord Control settings are unavailable."
+        client := this._NewClient(settings)
+        if !client.Enabled
+            return "Save the bot token, channel ID and a user ID first."
+        result := client.Test()
+        if (result.ok && IsObject(this._client))
+            this.ReloadSettings()
+        return result.msg
+    }
+
+    BuildPage(dash, page, hooks) {
+        this._dash := dash
+        g := dash._gui
+        dirty := (*) => dash._MarkDirty(page)
+        dash._Panel(204, 152, 396, 464, "Discord bot", "Only the user IDs you list can send commands.")
+        this._enabled := Theme.Check(g, 220, 186, "Allow commands from Discord", 0, dirty, "pill")
+        Theme.Label(g, "x220 y228 w160 h20", "Bot token")
+        this._token := Theme.Edit(g, 380, 224, 136, 28, "", "Password")
+        this._token.OnEvent("Change", dirty)
+        Theme.Button(g, "x524 y224 w60 h28", "Clear", (*) => this._ClearToken(page), "quiet")
+        this._mask := Theme.Label(g, "x380 y254 w204 h18", "", "small")
+        this._channel := this._Edit(g, 280, "Channel id", dirty)
+        this._users := this._Edit(g, 318, "Allowed user ids", dirty)
+        this._prefix := this._Edit(g, 356, "Command prefix", dirty)
+        Theme.Button(g, "x220 y402 w170 h30", "Test connection", (*) => this._TestFromPage())
+        this._status := Theme.Label(g, "x220 y442 w364 h56", "", "muted")
+        Theme.Label(g, "x220 y516 w364 h80", "Several user ids: separate them with commas.", "muted")
+        dash._Panel(616, 152, 396, 464, "Set it up")
+        Theme.Label(g, "x632 y184 w364 h300", "1. discord.com/developers: New Application, then Bot: Reset Token and paste it here.`n`n"
+            . "2. On the same Bot page turn on MESSAGE CONTENT INTENT.`n`n"
+            . "3. OAuth2 > URL Generator: tick bot, then View Channels, Send Messages, Attach Files and Read Message History. Open the link and add the bot to your server.`n`n"
+            . "4. Discord Settings > Advanced: Developer Mode on. Right-click your channel: Copy Channel ID. Right-click yourself: Copy User ID.", "body", Theme.CardBg)
+        Theme.Label(g, "x632 y500 w364 h16", "COMMANDS", "caps", Theme.CardBg)
+        Theme.Label(g, "x632 y520 w364 h80", "!status   !stats   !screenshot   !log`n!start   !stop   !pause   !resume   !help", "body", Theme.CardBg)
+        hooks.load := ObjBindMethod(this, "_LoadPage")
+        hooks.save := ObjBindMethod(this, "_SavePage")
+        hooks.validate := ObjBindMethod(this, "_CheckPage")
+    }
+
+    _Edit(gui, y, label, dirty) {
+        Theme.Label(gui, "x220 y" y + 4 " w160 h20", label)
+        field := Theme.Edit(gui, 380, y, 204)
+        field.OnEvent("Change", dirty)
+        return field
+    }
+
+    _LoadPage() {
+        settings := this._Settings()
+        this._enabled.Value := settings["enabled"] ? 1 : 0
+        this._channel.Value := settings["channelId"]
+        this._users.Value := settings["allowedIds"]
+        this._prefix.Value := settings["prefix"]
+        this._ShowSavedToken(settings["token"])
+        Theme.SetText(this._status, "")
+    }
+
+    _ShowSavedToken(token) {
+        this._wipeToken := false
+        this._token.Value := ""
+        Theme.SetText(this._mask, token = "" ? I18n.T("(not set)") : UiLogic.MaskSecret(token))
+    }
+
+    _ClearToken(page) {
+        this._wipeToken := true
+        this._token.Value := ""
+        Theme.SetText(this._mask, I18n.T("(clear on Save)"))
+        this._dash._MarkDirty(page)
+    }
+
+    _EditedToken() => this._wipeToken ? "" : UiLogic.NewSecret(this._Settings()["token"], this._token.Value)
+
+    _SavePage() {
+        a := this.api
+        token := this._EditedToken()
+        a.Set("token", token)
+        a.Set("enabled", this._enabled.Value)
+        a.Set("channel", Trim(this._channel.Value))
+        a.Set("users", Trim(this._users.Value))
+        a.Set("prefix", Trim(this._prefix.Value))
+        try a.Secret(token)
+        this._ShowSavedToken(token)
+        this.ReloadSettings()
+    }
+
+    _TestFromPage() {
+        Theme.SetText(this._status, I18n.T("Testing..."))
+        notice := this.api.IsOn() ? this.TestConnection() : "Enable Discord Control in Plugins first."
+        Theme.SetText(this._status, UiLogic.Scrub(notice, this._dash._Secrets()))
+    }
+
+    _CheckPage() {
+        ch := Trim(this._channel.Value)
+        users := Trim(this._users.Value)
+        if (ch != "" && !RegExMatch(ch, "^\d{15,21}$"))
+            return "remote: the channel id is a long number (right-click the channel, Copy Channel ID)"
+        hasUser := false
+        for u in StrSplit(users, ",", " `t") {
+            if (u = "")
+                continue
+            if !RegExMatch(u, "^\d{15,21}$")
+                return "remote: user ids are long numbers separated by commas"
+            hasUser := true
+        }
+        pre := Trim(this._prefix.Value)
+        if (StrLen(pre) < 1 || StrLen(pre) > 3 || InStr(pre, " "))
+            return "remote: the prefix is 1 to 3 characters, like !"
+        if this._enabled.Value {
+            tok := this._EditedToken()
+            if (tok = "" || ch = "" || !hasUser)
+                return "remote: needs the bot token, the channel id and at least one user id"
+        }
+        return ""
+    }
+
+    _NewClient(settings) {
+        settings["handlers"] := DiscordMacroCommands(this.api.App).Handlers()
+        settings["log"] := (message) => this.api.Log(message)
+        return DiscordRemote(settings)
+    }
+}
+
+class DiscordMacroCommands {
+    __New(app) {
+        this.app := app
+    }
+
+    Handlers() {
+        return Map(
+            "status", (args, msg) => this._RemoteStatus(),
+            "stats", (args, msg) => this._RemoteStats(args),
+            "start", (args, msg) => (this.app._FrontRoblox(), paused := this.app._started && this.app.ctx.IsPaused()
+                , this.app.Start() ? (paused ? "Resumed." : "Started.") : this.app._started ? "Already running." : "Not started: see the log."),
+            "stop", (args, msg) => (this.app.Stop("Discord") ? "Stopped." : "It was not running."),
+            "pause", (args, msg) => (this.app.Pause() ? "Paused." : "It is not running."),
+            "resume", (args, msg) => (this.app._FrontRoblox(), this.app.Resume() ? "Resumed." : "Not resumed: " (this.app._pauseReason != "" ? this.app._pauseReason : "it is not paused") "."),
+            "screenshot", (args, msg) => this._RemoteShot(),
+            "log", (args, msg) => this._RemoteLog())
+    }
+
+    _RemoteStatus() {
+        st := !this.app._started ? "Stopped" : this.app.ctx.IsPaused() ? "Paused" : "Running"
+        task := (this.app._pauseReason != "") ? this.app._pauseReason : IsObject(this.app._running) ? StrTitle(this.app._running.name) : ""
+        up := this.app._started ? this.app.Now() - this.app._startedAt : 0
+        t := "**" st "**" (task != "" ? " - " task : "")
+        if (this.app.state.biome != "")
+            t .= "`nBiome: " this.app.state.biome (this.app.state.rareActive ? " (rare)" : "")
+        if this.app._started
+            t .= "`nUptime: " DailyStats.Derived(Map("runMs", up))["uptimeText"]
+        return t
+    }
+
+    ; "!stats" today's numbers, "!stats all" the all-time totals
+    _RemoteStats(args := "") {
+        if !IsObject(this.app.daily)
+            return "No stats yet."
+        if (StrLower(Trim(String(args))) = "all" && HasMethod(this.app.daily, "AllTime")) {
+            since := this.app.daily.Since()
+            b := DailySummary.Build(this.app.daily.AllTime(), "")
+            t := "**All time**" (RegExMatch(since, "^\d{8}$") ? " (since " FormatTime(since "000000", "d MMM yyyy") ")" : "")
+            for f in b.fields
+                t .= "`n" f["name"] ": " f["value"]
+            return t
+        }
+        b := DailySummary.Build(this.app.daily.Day(), FormatTime(A_Now, "yyyyMMdd"))
+        t := "**Today**"
+        for f in b.fields
+            t .= "`n" f["name"] ": " f["value"]
+        return t
+    }
+
+    _RemoteShot() {
+        path := ""
+        try path := Screenshot.Capture(this.app.roblox.Hwnd())
+        return (path != "" && FileExist(path)) ? {text: "Screenshot", file: path} : "Roblox is not open."
+    }
+
+    _RemoteLog() {
+        lines := []
+        try {
+            for ln in StrSplit(RTrim(this.app.dash.LogText(), "`r`n"), "`n")
+                lines.Push(ln)
+        }
+        t := ""
+        i := Max(1, lines.Length - 9)
+        while (i <= lines.Length)
+            t .= RTrim(lines[i], "`r") "`n", i++
+        t := UiLogic.Scrub(t, this.app._Secrets(), true)
+        t := StrReplace(t, "``", "'")            ; a backtick in a line would end the code block
+        return (t = "") ? "The log is empty." : "``````" SubStr(t, -1800) "``````"
     }
 }
