@@ -787,3 +787,13 @@ Test_Recovery_FakeDisconnect() {
     rig2 := RcRig("")
     AssertEq(rig2.task.FakeDisconnect(), false, "no usable link: refused")
 }
+
+Test_Recovery_ManualJoinClearsPendingMouseUnlock() {
+    rig := RcRig()
+    AssertTrue(rig.task.RequestUnlock(), "the previous client had a locked mouse")
+    AssertTrue(rig.task.CanRun(rig.state), "a recovery was queued")
+    rig.task.OnJoin()
+    AssertTrue(!rig.task.Unlocking(), "the new session has no pending unlock")
+    AssertTrue(!rig.task.CanRun(rig.state), "the healthy client is left alone")
+    AssertEq(rig.closes, 0, "nothing closes Roblox")
+}

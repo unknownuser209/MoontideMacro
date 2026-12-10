@@ -63,6 +63,28 @@ Test_Screen_1920x1080() {
     ))
 }
 
+Test_Screen_FourThreeShopAndHeightMapping() {
+    ; Live 2026-12-09: the shop X at the four actual client sizes.
+    for frame in [[1024, 768, 774, 189], [1280, 960, 966, 238], [1440, 1080, 1089, 267], [1600, 1200, 1209, 296]]
+        ScrnAt(108, 91, frame[1], frame[2], ScrnFourThreeShop.Bind(frame[3], frame[4]))
+    ScrnAt(0, 0, 1680, 1050, () => ScrnPtIs(Screen.FisherDialog(1676, 1260), 1676, 1260, "16:10 dialog keeps its position"))
+}
+
+ScrnFourThreeShop(x, y) {
+    xy := Screen.FisherShopClose([1958, 361])
+    hit := Screen.Pt(xy[1], xy[2])
+    AssertTrue(Abs(hit.x - Screen.cx - x) <= 2 && Abs(hit.y - Screen.cy - y) <= 2, Screen.SizeText() " shop X")
+    Screen.WithMode("H", ScrnFourThreeRoll)
+}
+
+ScrnFourThreeRoll() {
+    r := Screen.Rect(1160, 1290, 240, 70)
+    AssertTrue(Abs(r.w - 240 * Screen.sy) <= 1, "Roll follows height")
+    p := Screen.Pt(1280, 1290), inv := Screen.Inv(p.x, p.y)
+    AssertEq(inv.x, 1280, "centred anchor with nonzero client origin")
+    AssertTrue(Abs(inv.y - 1290) <= 1, "height mapping round trip")
+}
+
 Test_Screen_3840x2160() {
     ScrnAt(0, 0, 3840, 2160, () => (
         AssertEq(Screen.s, 1.5, "scale"),

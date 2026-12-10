@@ -80,7 +80,7 @@ class HelpTexts {
         add("Summary.enabled", "Sends one message a day with what the macro did, to the webhooks that have Stop ticked.")
         add("Summary.time", "When the daily summary is sent (24 hour clock, for example 23:55).")
         ; schedule
-        add("Schedule.enabled", "Starts and stops the macro by itself at the times below.")
+        add("Schedule.enabled", "Starts and stops the macro by itself at the times below. Pressing Stop holds the schedule until you start the macro again.")
         add("Schedule.start", "When to start (24 hour clock, for example 22:00).")
         add("Schedule.end", "When to stop (24 hour clock). An end before the start means overnight.")
         add("Schedule.maxHours", "Stops after this many hours even inside the window. 0 = no limit.")

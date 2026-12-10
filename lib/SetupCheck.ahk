@@ -61,6 +61,7 @@ class SetupCheck {
     static MinAhk := "2.0.10"
     static LogFreshSec := 1800         ; Roblox open and no log line this long = stalled
     static RollBox := {x: 1160, y: 1290, w: 240, h: 70}
+    static RollMode() => Screen.IsFourThree() ? "H" : Screen.Mode
     static RollRe := "i)\broll\b"
 
     ; calibration step id prefix -> [config key, default] pairs: the step is
@@ -341,7 +342,7 @@ class SetupCheck {
         if (Roblox.ClientOk() != "ok")
             return ""
         b := SetupCheck.RollBox
-        return Ocr.Read(b.x, b.y, b.w, b.h, 1)
+        return Screen.WithMode(SetupCheck.RollMode(), () => Ocr.Read(b.x, b.y, b.w, b.h, 1))
     }
 
     ; Windows reads text only in the languages it has installed (Ocr._Engine).

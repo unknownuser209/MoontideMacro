@@ -17,10 +17,10 @@
 ;               outside the window and the run was started by the schedule
 ;               (a manual start outside the window is left alone).
 ;       "start" inside the window, not running, and this window has not been
-;               used yet. Once per window: a stop inside the window (yours,
-;               or the schedule's) means no new start until the next window.
+;               used yet. A scheduled stop waits for the next window.
 ;   r.NoteStart(bySchedule)   call after any run starts
-;   r.NoteStop()              call after any run stops
+;   r.NoteStop()              call after an automatic stop
+;   r.Hold()                  explicit Stop: wait for a deliberate Start
 ;   RunSchedule.InWindow(start, end, hhmm) -> true / false
 ;   RunSchedule.ValidTime(s)  -> "HH:mm" (zero padded) or "" when bad
 ;   RunSchedule.Describe(cfg) -> "Runs 22:00 to 08:00, stops after 6 h" / "Off"
@@ -30,6 +30,7 @@
 class RunSchedule {
     static DefaultStart := "22:00"
     static DefaultEnd := "08:00"
+    static Held := "held"
 
     ; statePath (optional): a file keeping the used window across restarts
     ; (review 2026-11-12: a theme restart inside the window started a run
@@ -42,18 +43,26 @@ class RunSchedule {
         this._usedKey := ""
         if (statePath != "")
             try this._usedKey := Trim(FileRead(statePath, "UTF-8"), " `t`r`n")
+        this._savedKey := this._usedKey
     }
 
     _Use(key) {
-        if (key = this._usedKey)
-            return
+        prior := A_IsCritical
+        Critical("On")
         this._usedKey := key
-        if (this._path != "") {
-            try {
-                f := FileOpen(this._path, "w", "UTF-8-RAW")
+        try {
+            if (this._path != "" && key != this._savedKey) {
+                tmp := this._path ".tmp"
+                f := FileOpen(tmp, "w", "UTF-8-RAW")
                 f.Write(key), f.Close()
+                FileMove(tmp, this._path, 1)
+                this._savedKey := key
             }
-        }
+        } catch {
+            ; A locked or unavailable file must never lift a Stop in memory.
+            ; The next tick retries before evaluating the schedule.
+        } finally
+            Critical(prior)
     }
 
     static ValidTime(s) {
@@ -120,6 +129,8 @@ class RunSchedule {
     Tick(nowStamp, running, runMs) {
         nowStamp := String(nowStamp)
         this._now := nowStamp
+        if (this._path != "" && this._usedKey != this._savedKey)
+            this._Use(this._usedKey)
         if !this._Enabled()
             return ""
         mh := this._MaxHours()
@@ -128,7 +139,7 @@ class RunSchedule {
         inWin := this._InWindow(nowStamp)
         if running
             return (!inWin && this._bySchedule) ? "stop" : ""
-        if (inWin && this._WindowKey(nowStamp) != this._usedKey)
+        if (inWin && this._usedKey != RunSchedule.Held && this._WindowKey(nowStamp) != this._usedKey)
             return "start"
         return ""
     }
@@ -137,10 +148,17 @@ class RunSchedule {
         this._bySchedule := bySchedule ? true : false
         if (bySchedule && this._now != "")
             this._Use(this._WindowKey(this._now))
+        else if (!bySchedule && this._usedKey = RunSchedule.Held)
+            this._Use("")
+    }
+
+    Hold() {
+        this._bySchedule := false
+        this._Use(RunSchedule.Held)
     }
 
     NoteStop() {
-        if (this._now != "" && this._InWindow(this._now))
+        if (this._usedKey != RunSchedule.Held && this._now != "" && this._InWindow(this._now))
             this._Use(this._WindowKey(this._now))
         this._bySchedule := false
     }

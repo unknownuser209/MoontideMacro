@@ -380,6 +380,7 @@ class CraftTask {
         this._portalAt := ""         ; the cauldron route's "portalAt" (steps up to the portal), "" = PortalRoute
         this._bannerRead := ""       ; the last non-empty read of the Sanctuary banner's box (_WaitTeleport)
         this._ws := ""               ; Stella's Workshop as found on screen this run (_Workshop)
+        this._wsMode := "S"
         this._cur := ""              ; ... the parts in use while it is open
         this._wsTold := false
         this._guiRead := ""
@@ -760,11 +761,11 @@ class CraftTask {
         plan.items := items
         plan.qtyPt := qtyPt
         plan.confPt := confPt
-        plan.shopPt := shopPt
+        plan.shopPt := Calibrate.FisherPoint("fisher_open_shop", shopPt, env.cal)
         plan.buyPt := buyPt
         plan.pcPt := pcPt
         plan.nameR := nameR
-        plan.leavePt := env.cal.Point("fisher_leave")     ; optional
+        plan.leavePt := Calibrate.FisherPoint("fisher_leave", env.cal.Point("fisher_leave"), env.cal)     ; optional
         plan.coords := coords
         plan.toShop := toShop
         plan.back := back
@@ -1114,7 +1115,8 @@ class CraftTask {
         io := env.io
         c := plan.coords["craft"]
         dlg := c["dialog"]
-        a := dlg["a"]
+        p := Screen.FisherDialog(dlg["a"][1], dlg["a"][2])
+        a := [p.x, p.y]
         if this._ShopIsOpen()
             return this._InShop(ctx, plan, lines, c)
         seen := this._ShopButtonUp(plan) ? 1 : 0
@@ -1225,10 +1227,11 @@ class CraftTask {
             return -1
         if !r
             left.Push("the purchase window")
-        sc := env.cal.Point("fisher_shop_close")     ; optional: else the FishSol spot
+        sc := Calibrate.FisherPoint("fisher_shop_close", env.cal.Point("fisher_shop_close"), env.cal)
+        xy := IsObject(sc) ? [sc.x, sc.y] : Screen.FisherShopClose(c["close"])
         shut := false
         Loop CraftTask.CloseTries {
-            if !FishLogic.ClickAt(io, ctx, IsObject(sc) ? [sc.x, sc.y] : c["close"], c["closeMoveMs"], c["closePostMs"])
+            if !FishLogic.ClickAt(io, ctx, xy, c["closeMoveMs"], c["closePostMs"])
                 return -1
             if !this._ShopOpen(plan) {
                 shut := true
@@ -1828,6 +1831,7 @@ class CraftTask {
                 . (IsObject(gui) ? " (the calibrated title box did not read it)" : ""))
         }
         this._ws := p
+        this._wsMode := Screen.Mode
         return p
     }
 
@@ -1884,7 +1888,7 @@ class CraftTask {
         if ctx.ShouldStop()
             return -1
         env := this._env
-        why := env.Unsafe("craft")
+        why := Screen.WithMode("S", () => env.Unsafe("craft"))
         if (why = "" && !CraftTask.WorkshopUp(this._GuiText(gui)))
             why := "Stella's Workshop is not open (its title did not read)"
         if (why != "") {
@@ -1900,7 +1904,7 @@ class CraftTask {
         env.Click(pt)
         if !env.Wait(CraftTask.SettleMs, ctx)
             return -1
-        return env.BuyPrompt("craft") ? 0 : 1
+        return Screen.WithMode("S", () => env.BuyPrompt("craft")) ? 0 : 1
     }
 
     ; A real missed click leaves "Select a Recipe" in the left panel even
@@ -2049,7 +2053,8 @@ class CraftTask {
         this._cur := ""                         ; the Workshop's parts once it is open
         if this._CauldronSteps(ctx, plan, lines)
             return true
-        this._CloseCauldron(ctx, IsObject(this._cur) ? this._cur : plan.cpts)
+        mode := plan.station = "jake" ? Screen.Mode : Calibrate.ModeOf("cauldron_gui")
+        Screen.WithMode(mode, () => this._CloseCauldron(ctx, IsObject(this._cur) ? this._cur : plan.cpts))
         return false
     }
 
@@ -2077,6 +2082,7 @@ class CraftTask {
     Leftovers() {
         env := this._env
         p := Map()
+        mode := Calibrate.ModeOf("cauldron_gui")
         for id in ["cauldron_gui", "cauldron_close"] {
             v := ""
             try v := (id = "cauldron_gui") ? env.cal.Rect(id) : env.cal.Point(id)
@@ -2087,27 +2093,52 @@ class CraftTask {
             if !IsObject(this._ws)
                 return []
             p := this._ws
+            mode := this._wsMode
         }
-        return [{up: () => this._WorkshopUp(p) ? "cauldron panel" : ""
-            , close: (label, ctx) => (r := this._CauldronClick(ctx, p["cauldron_gui"], p["cauldron_close"], "cauldron_close")) < 0 ? -1 : r ? 1 : 2}]
+        return [{up: () => Screen.WithMode(mode, () => this._WorkshopUp(p)) ? "cauldron panel" : ""
+            , close: (label, ctx) => (r := Screen.WithMode(mode, () => this._CauldronClick(ctx, p["cauldron_gui"], p["cauldron_close"], "cauldron_close"))) < 0 ? -1 : r ? 1 : 2}]
     }
 
     _CauldronSteps(ctx, plan, lines) {
         env := this._env
         io := env.io
         jake := plan.station = "jake"
-        ws := plan.wsName
+        mode := jake ? Screen.Mode : Calibrate.ModeOf("cauldron_gui")
         if jake {
             ; Jake stands on the island: no portal
             env.Log("craft: to Jake's Workshop for " plan.target (this._StellaOn() ? " (gears now, potions again in turn)" : ""))
             if !Input.PlayRoute(plan.cRoute, ctx, io)
                 return false
-        } else if !this._WalkToCauldron(ctx, plan.cRoute)
-            return false
+            return Screen.WithMode(mode, () => this._WorkAtCauldron(ctx, plan, lines)) && Input.ResetToSpawn(ctx, io)
+        }
+        ; Live 1440x1080 (2026-12-09 14:02:59): all three F presses left the
+        ; player at the portal after the walk. One respawn and fresh walk
+        ; cover a missed arrival before reporting that the workshop failed.
+        tries := Screen.IsFourThree() ? 2 : 1
+        Loop tries {
+            if !this._WalkToCauldron(ctx, plan.cRoute)
+                return false
+            canRewalk := A_Index < tries
+            result := Screen.WithMode(mode, () => this._WorkAtCauldron(ctx, plan, lines, canRewalk))
+            if (!result || !Input.ResetToSpawn(ctx, io))
+                return false
+            if (result != CraftTask.WorkshopRewalk)
+                return true
+            env.Log("craft: Stella and her workshop were not seen: walking there once more")
+        }
+        return false
+    }
+
+    static WorkshopRewalk := 2
+    _WorkAtCauldron(ctx, plan, lines, canRewalk := false) {
+        env := this._env
+        io := env.io
+        jake := plan.station = "jake"
+        ws := plan.wsName
         this._wsTold := false
         p := "", gt := ""
         stellaR := env.cal.Rect("stella_dialog")      ; optional: no missing-step report (Jake's name sits there too)
-        opened := false
+        opened := false, sawStella := false
         Loop CraftTask.GuiTries {
             if ctx.ShouldStop()
                 return false
@@ -2139,12 +2170,13 @@ class CraftTask {
                 break
             ; Esc only when Stella's dialog is recognised by her name (Esc with
             ; nothing open opens the Roblox menu).
-            st := IsObject(stellaR) ? String((env.ocrFn)(stellaR.x, stellaR.y, stellaR.w, stellaR.h)) : ""
+            st := IsObject(stellaR) ? Screen.WithMode("S", () => String((env.ocrFn)(stellaR.x, stellaR.y, stellaR.w, stellaR.h))) : ""
             stella := jake ? CraftTask.JakeSeen(st) : CraftTask.StellaSeen(st)
             ; what the title box and her name box read, for the next look at
             ; why it did not open (no frame of her window yet)
             reads := " (title read: '" SubStr(Trim(RegExReplace(gt, "\s+", " ")), 1, 40) "'" (IsObject(stellaR) ? ", name read: '" SubStr(Trim(RegExReplace(st, "\s+", " ")), 1, 30) "'" : "") ")"
             if stella {
+                sawStella := true
                 env.Log("craft: " (jake ? "Jake's Workshop" : "cauldron GUI") " not open (attempt " A_Index "/" CraftTask.GuiTries "), " (jake ? "Jake's" : "Stella's") " dialog seen: Esc" reads)
                 Input.Key("Esc", 80, io)
                 if !env.Wait(CraftTask.EscMs, ctx)
@@ -2196,7 +2228,7 @@ class CraftTask {
                 lines.Push("cauldron: " msg)
                 if (this._CauldronClick(ctx, gui, p["cauldron_close"], "cauldron_close") < 0)
                     return false
-                return Input.ResetToSpawn(ctx, io)
+                return true
             }
             r := this._OpenSelectedRecipe(plan, p, card, ctx)
             if (r > 0) {
@@ -2218,7 +2250,7 @@ class CraftTask {
                 lines.Push((jake ? "Jake's Workshop: " : "cauldron: ") plan.target " found, but stopped before Add All was confirmed")
                 if (this._CauldronClick(ctx, gui, p["cauldron_close"], "cauldron_close") < 0)
                     return false
-                return Input.ResetToSpawn(ctx, io)
+                return true
             }
             ; Add All clicked: Craft (just in case auto craft did not), then
             ; the close as before. A Craft button not found never fails the
@@ -2249,14 +2281,13 @@ class CraftTask {
             shot := HasMethod(io, "Shot") ? io.Shot() : ""
             if (shot != "")
                 env.Log("craft: screen where the cauldron did not open saved to " shot)
+            if (canRewalk && !sawStella)
+                return CraftTask.WorkshopRewalk
             env.Log("craft: " msg)
             env.Report("errors", "Cauldron not opened", msg, 0xE74C3C)
             lines.Push("cauldron: " msg)
         }
-        ; Done at the cauldron (its close button was clicked above): respawn so
-        ; the next task starts from spawn; fishing notices it is not at the
-        ; fishing spot (no fishing panel) and walks back on its own.
-        return Input.ResetToSpawn(ctx, io)
+        return true
     }
 }
 

@@ -1,4 +1,14 @@
 #Requires AutoHotkey v2.0
+
+Test_Calibrate_FisherPreservesManualFourThreePoints() {
+    old := {x: 1676, y: 1260, color: 0x57915F}
+    custom := {x: 1724, y: 1190, color: 0xFFFFFF}
+    cal := {RecordedAt: (self, id) => "1280x960"}
+    ScrnAt(108, 91, 1440, 1080, () => (
+        AssertTrue(Calibrate.FisherPoint("fisher_leave", custom, cal) == custom, "a 4:3 capture already maps to the button"),
+        p := Calibrate.FisherPoint("fisher_leave", old, {}),
+        AssertTrue(p.y < old.y && p.color = old.color, "an untagged widescreen calibration follows the new dialog")))
+}
 ; Tests for lib\Calibrate.ahk. Store lives in a temp dir under A_Temp, never
 ; the repo's data\calibration.json. Pixel colors come from a fake getter.
 ; The live click capture / GUI is a manual check (see task-9 report).

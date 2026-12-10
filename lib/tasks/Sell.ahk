@@ -362,7 +362,8 @@ class SellTask {
         dlg := this._coords["sell"]["dialog"]
         io := this.deps.io
         a := dlg["a"]
-        io.MoveTo(a[1], a[2])
+        p := Screen.FisherDialog(a[1], a[2])
+        io.MoveTo(p.x, p.y)
         if !io.Wait(Lag.Ms(dlg["aGapMs"]), ctx)
             return false
         Loop dlg["aClicks"] {
@@ -377,7 +378,8 @@ class SellTask {
         dlg := this._coords["sell"]["dialog"]
         io := this.deps.io
         a := dlg["a"]
-        io.MoveTo(a[1], a[2])
+        p := Screen.FisherDialog(a[1], a[2])
+        io.MoveTo(p.x, p.y)
         if !io.Wait(Lag.Ms(dlg["aGapMs"]), ctx)
             return false
         Loop dlg["aClicks"] {
@@ -385,7 +387,8 @@ class SellTask {
             if !io.Wait(Lag.Ms(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"]), ctx)
                 return false
         }
-        return FishLogic.ClickAt(io, ctx, dlg["b"], dlg["bPreMs"], dlg["bAfterMs"])
+        p := Screen.FisherDialog(dlg["b"][1], dlg["b"][2])
+        return FishLogic.ClickAt(io, ctx, [p.x, p.y], dlg["bPreMs"], dlg["bAfterMs"])
     }
 
     ; Shop screens (2560x1440 px, read from a 2026-10-25 recording):
@@ -576,8 +579,9 @@ class SellTask {
     _CloseShop(ctx) {
         io := this.deps.io
         sc := this._coords["sell"]
+        xy := Screen.FisherShopClose(sc["close"])
         Loop SellTask.CloseTries {
-            if !FishLogic.ClickAt(io, ctx, sc["close"], sc["closePreMs"], sc["closePostMs"])
+            if !FishLogic.ClickAt(io, ctx, xy, sc["closePreMs"], sc["closePostMs"])
                 return -1
             if !HasMethod(io, "Ocr")
                 return 1
@@ -651,7 +655,7 @@ class SellTask {
             return ""
         p := ""
         try p := d.cal.Point(id)
-        return IsObject(p) ? p : ""
+        return IsObject(p) ? Calibrate.FisherPoint(id, p, d.cal) : ""
     }
 
     ; Told to stop at the fisher. ShouldStop() is also true on a preempt (a
@@ -702,7 +706,7 @@ class SellTask {
         io := this.deps.io
         waited := 0
         Loop {
-            if FishLogic.GridHas(xs, more["rows"], more["color"], more["tol"])
+            if SellTask._GridHas(xs, more)
                 return 1
             if (waited >= SellTask.GridWaitMs)
                 return 0
@@ -710,6 +714,19 @@ class SellTask {
                 return -1
             waited += SellTask.ShopChecks.pollMs
         }
+    }
+
+    static _GridHas(xs, more) {
+        rows := more["rows"]
+        if Screen.IsFourThree() {
+            ; Live 1440x1080 (2026-12-09): the fish tiles are square. Their
+            ; top moves with the shop, but the name sits a tile-width offset
+            ; below it. The stretched sample rows passed below the name.
+            rows := []
+            for y in more["rows"]
+                rows.Push(Round(450 + (y - 450) * Screen.sx / Screen.sy))
+        }
+        return FishLogic.GridHas(xs, rows, more["color"], more["tol"])
     }
 
     ; FishSol's timed rounds (no screen text checks).
@@ -730,14 +747,14 @@ class SellTask {
             if (loaded = "stopped")
                 return false
             if (loaded = "timeout") {
-                if !FishLogic.ClickAt(io, ctx, lp["loaded"]["closeClick"], lp["loaded"]["closePreMs"], 0)
+                if !FishLogic.ClickAt(io, ctx, Screen.FisherShopClose(lp["loaded"]["closeClick"]), lp["loaded"]["closePreMs"], 0)
                     return false
             }
             if !io.Wait(Lag.Ms(lp["afterLoadMs"]), ctx)
                 return false
             if !FishLogic.ClickAt(io, ctx, lp["confirm"], lp["confirmPreMs"], lp["confirmPostMs"])
                 return false
-            if !FishLogic.GridHas(moreXs, more["rows"], more["color"], more["tol"])
+            if !SellTask._GridHas(moreXs, more)
                 break
         }
         return true

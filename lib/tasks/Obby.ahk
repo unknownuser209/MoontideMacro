@@ -779,6 +779,16 @@ class ObbyTask {
         if (r == "")
             return ""
         c.aura_tile_rect := r
+        ; Live 1024x768 (2026-12-09 14:55): the centred storage scale put
+        ; the sidebar click at y310 on Collections. Storage spans y268..304;
+        ; the stretched position lands there. A manual capture already fits.
+        if (Screen.cw = 1024 && Screen.ch = 768
+            && !(HasMethod(env.cal, "RecordedAt") && env.cal.RecordedAt("aura_open") = "1024x768")) {
+            p := c.aura_open.Clone()
+            sidebar := Screen.Convert(p, "S", "C")
+            p.x := sidebar.x, p.y := sidebar.y
+            c.aura_open := p
+        }
         return c
     }
 
@@ -1115,7 +1125,12 @@ class ObbyTask {
     ; has 3 rows of words there.
     static SkillBox := {x: 2010, y: 1050, w: 540, h: 260}
     static SkillMinRows := 3
+    ; The "Potion Auto Added" message sits in the same place and reads as 4
+    ; rows (live 2026-12-09: Sailor "has skills" 13 times one night, and on a
+    ; tester's 1440x1080 run); skill names never say "automatically".
     static SkillRows(text) {
+        if RegExMatch(String(text), "i)automatically|auto\s*added")
+            return 0
         n := 0
         for l in StrSplit(String(text), "`n", "`r")
             if RegExMatch(l, "[A-Za-z]{4}")
@@ -2290,13 +2305,16 @@ class ObbyTask {
     _BarMinus(expand) {
         y0 := expand.y - 14, h := 24
         arr := this._BarRow(y0, h)
-        return arr = "" ? "" : ObbyTask.FindMinus(arr, ObbyTask.BarW, h, ObbyTask.BarX, y0)
+        ; The 2026-12-09 open buff frame at 1440x1080 has a 12 px minus.
+        ; Height-scaled HUD pixels span more design columns in stretched IO.
+        widthScale := Screen.IsFourThree() ? Screen.sy / Screen.sx : 1
+        return arr = "" ? "" : ObbyTask.FindMinus(arr, ObbyTask.BarW, h, ObbyTask.BarX, y0, widthScale)
     }
 
-    static FindMinus(arr, w, h, x0, y0) {
+    static FindMinus(arr, w, h, x0, y0, widthScale := 1) {
         white := (c) => ((c >> 16) & 255) >= 235 && ((c >> 8) & 255) >= 235 && (c & 255) >= 235
         dark := (c) => ((c >> 16) & 255) < 110 && ((c >> 8) & 255) < 110 && (c & 255) < 110
-        best := ""
+        best := "", minW := Round(12 * widthScale), maxW := Round(20 * widthScale)
         Loop h - 8 {
             r := A_Index + 3                        ; 0-based row, 4 from each edge
             run := 0
@@ -2306,7 +2324,7 @@ class ObbyTask {
                     run++
                     continue
                 }
-                if (run >= 12 && run <= 20) {
+                if (run >= minW && run <= maxW) {
                     s := x - run, ok := true
                     Loop run
                         if !(dark(arr[(r - 4) * w + s + A_Index]) && dark(arr[(r + 4) * w + s + A_Index])) {
@@ -2329,6 +2347,36 @@ class ObbyTask {
         y0 := pt.y - 8, h := 9
         arr := this._BarRow(y0, h)
         return arr != "" && ObbyTask.HasStar(arr, ObbyTask.BarW, h, pt.color, ObbyTask.StarTol)
+    }
+
+    _BuffExpandPoint(expand) {
+        env := this._env
+        if !Screen.IsFourThree() || !HasMethod(env.io, "GrabScreen")
+            return (env.pixelFn)(expand.x, expand.y, expand.color, ObbyTask.PixelTol) ? expand : ""
+
+        ; Live 1440x1080 (2026-12-09): the plus was at 1008,1048, before the
+        ; row of height-scaled icons at bottom right. The stretched preset
+        ; landed inside a buff icon. Look for the cross near the row's start.
+        k := Screen.sy
+        x := Screen.cx + Screen.cw - Round(576 * k)
+        y := Screen.cy + Screen.ch - Round(43 * k)
+        arm := Max(2, Floor(5.5 * k)), dx := Round(42 * k), dy := Round(12 * k)
+        x0 := x - dx, y0 := y - dy, w := 2 * dx + 1, h := 2 * dy + 1
+        px := env.io.GrabScreen(x0, y0, w, h)
+        if !(px is Array && px.Length = w * h)
+            return ""
+        white := (i) => Pixel.Match(px[i], 0xFFFFFF, ObbyTask.PixelTol)
+        v := arm * w
+        Loop h - 2 * arm {
+            row := (A_Index + arm - 1) * w
+            Loop w - 2 * arm {
+                i := row + arm + A_Index
+                if (white(i) && white(i - arm) && white(i + arm) && white(i - v) && white(i + v)
+                    && !white(i - v - arm) && !white(i - v + arm) && !white(i + v - arm) && !white(i + v + arm))
+                    return Screen.Inv(x0 + Mod(i - 1, w), y0 + (i - 1) // w)
+            }
+        }
+        return ""
     }
 
     static StarTol := 20
@@ -2383,9 +2431,10 @@ class ObbyTask {
         ; twice in a row decides.)
         if !env.Wait(ObbyTask.SettleMs, ctx)
             return -1
-        waited := 0, state := "", last := ""
+        waited := 0, state := "", last := "", button := ""
         Loop {
-            now := (env.pixelFn)(expand.x, expand.y, expand.color, ObbyTask.PixelTol) ? "button"
+            button := this._BuffExpandPoint(expand)
+            now := IsObject(button) ? "button"
                 : IsObject(this._BarMinus(expand)) ? "open" : ""
             if (now != "" && now = last) {
                 state := now
@@ -2412,7 +2461,7 @@ class ObbyTask {
         }
         if !open {
             CalHealth.Ok("buff_expand", expand)
-            env.Click(expand)
+            env.Click(button)
             if env.BuyPrompt("obby") {
                 this._why := "a Roblox purchase prompt came up after the buff_expand click (closed with Esc)"
                 return -1
@@ -2438,7 +2487,9 @@ class ObbyTask {
         ; click for the next check ("open" above). A plain preempt collapses.
         if CleanupCtx.Halted(ctx)
             return seen ? 1 : 0
-        if !seen {                                 ; what the open list showed (2026-11-17)
+        ; a preempt (the cauldron timer, live 2026-12-09 06:06) cut the look
+        ; short: nothing was missed, so no "did not show" and no screenshot
+        if (!seen && !(HasMethod(ctx, "IsPreempted") && ctx.IsPreempted())) {   ; what the open list showed (2026-11-17)
             shot := HasMethod(env.io, "Shot") ? env.io.Shot() : ""
             if (shot != "")
                 env.Log("obby: screen when the blessing did not show saved to " shot)
@@ -2448,7 +2499,7 @@ class ObbyTask {
             env.Click(m)                           ; collapsed again by its "-" (moved left of the open list)
             env.Wait(ObbyTask.ExpandMs, ctx)
             env.BuyPrompt("obby")
-        } else if (env.Unsafe("obby") = "" && (seen || (env.pixelFn)(expand.x, expand.y, expand.color, ObbyTask.PixelTol))) {
+        } else if (!Screen.IsFourThree() && env.Unsafe("obby") = "" && (seen || (env.pixelFn)(expand.x, expand.y, expand.color, ObbyTask.PixelTol))) {
             env.Click(expand)                      ; collapsed again
             env.Wait(ObbyTask.ExpandMs, ctx)
             env.BuyPrompt("obby")

@@ -107,7 +107,7 @@ class DailyStats {
 
     ; Book the time since _segStart into the days and the session total.
     _Book(now) {
-        if !this._running
+        if (!this._running || now <= this._segStart)
             return
         for ymd, ms in DailyStats._Split(this._segStart, now) {
             d := this._DayMap(ymd)

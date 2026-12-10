@@ -183,6 +183,11 @@ class FishingTask {
             if (a == FishingTask.PanelAnchor)       ; the panel: where its bar was measured
                 return Screen.Inv(Round(Screen.cx + f.ox + k * (x - FishingTask.FitCx)), Round(Screen.cy + f.oy + k * (y - FishingTask.FitTop)))
         }
+        ; Live 1440x1080 (2026-12-09): the catch card was 362 px wide, like
+        ; the 1920x1080 card (430 x 0.84), even though the reel is narrower.
+        ; Size the card by height here, independent of the measured reel bar.
+        if (a == FishingTask.CardAnchor && Screen.IsFourThree())
+            k := Screen.Ui * FishingTask.UiK(Screen.sy / Screen.Ui)
         sx := Screen.cx + a[1] * Screen.cw + k * (x - a[1] * Screen.DesignW)
         sy := Screen.cy + a[2] * Screen.ch + k * (y - a[2] * Screen.DesignH)
         return Screen.Inv(Round(sx), Round(sy))
@@ -756,6 +761,11 @@ class FishingTask {
     ; and the one that shows the marker is kept (this._arrowRow) for the reel.
     ; At 2560x1440: arrowY alone, as before.
     static ArrowTries := [0, 2, 4, 6, 8, 10, -2, -4]
+    ; Live 1440x1080 (2026-12-09 09:30): the arrow's base was a single
+    ; bright row at y771. The two-step scan read y770 and y772, so it missed
+    ; the arrow even though the bar and its frame were already in range.
+    static FourThreeArrowTries := [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, 6]
+    static _ArrowTries() => Screen.IsFourThree() ? FishingTask.FourThreeArrowTries : FishingTask.ArrowTries
     _arrowRow := ""
     _ArrowY(rc) => (this._arrowRow != "" && !Screen.Native()) ? this._arrowRow : rc["arrowY"]
 
@@ -774,16 +784,17 @@ class FishingTask {
                 ys.Push(y)
             return this.deps.grab.Call(rc["x1"], rc["x2"], ys, rc["stride"])
         }
+        tries := FishingTask._ArrowTries()
         ys := []
-        for d in FishingTask.ArrowTries
+        for d in tries
             ys.Push(rc["arrowY"] + d)
         ys.Push(rc["barY"])
         for y in bys
             ys.Push(y)
         all := this.deps.grab.Call(rc["x1"], rc["x2"], ys, rc["stride"])
-        n := FishingTask.ArrowTries.Length
+        n := tries.Length
         pick := 1
-        for i, d in FishingTask.ArrowTries
+        for i, d in tries
             if FishLogic.ReelArrow(all[i], rc["x1"], rc["stride"]) {
                 this._arrowRow := rc["arrowY"] + d
                 pick := i
@@ -797,7 +808,7 @@ class FishingTask {
 
     _ReelUp() {
         rc := this._Fc()["reel"]
-        tries := Screen.Native() ? [0] : FishingTask.ArrowTries
+        tries := Screen.Native() ? [0] : FishingTask._ArrowTries()
         nt := tries.Length
         ys := []
         for d in tries

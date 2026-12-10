@@ -582,7 +582,7 @@
   "The id of the Discord channel the bot listens in (Developer Mode on, right-click the channel, Copy Channel ID).": "Ang ID ng Discord channel na pinakikinggan ng bot (naka-on ang Developer Mode, i-right-click ang channel, Copy Channel ID).",
   "The Discord user ids allowed to send commands, separated by commas. Everyone else is ignored.": "Ang mga Discord user ID na puwedeng magpadala ng command, pinaghihiwalay ng kuwit. Hindi pinapansin ang iba.",
   "What commands start with, for example ! for !status.": "Kung saan nagsisimula ang mga command, halimbawa ! para sa !status.",
-  "Starts and stops the macro by itself at the times below.": "Kusang sinisimulan at hinihinto ang macro sa mga oras sa ibaba.",
+  "Starts and stops the macro by itself at the times below. Pressing Stop holds the schedule until you start the macro again.": "Kusang sinisimulan at hinihinto ang macro sa mga oras sa ibaba. Kapag pinindot mo ang Stop, maghihintay ang iskedyul hanggang simulan mong muli ang macro.",
   "When to start (24 hour clock, for example 22:00).": "Kailan magsisimula (24 na oras na orasan, halimbawa 22:00).",
   "When to stop (24 hour clock). An end before the start means overnight.": "Kailan hihinto (24 na oras na orasan). Kapag mas maaga ang hinto kaysa simula, magdamag ito.",
   "Stops after this many hours even inside the window. 0 = no limit.": "Humihinto pagkalipas ng ganitong dami ng oras kahit nasa loob ng oras. 0 = walang limit.",

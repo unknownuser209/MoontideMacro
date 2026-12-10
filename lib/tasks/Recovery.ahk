@@ -157,11 +157,12 @@ class RecoveryTask {
     }
 
     ; App, on a join seen live: a fresh client, so a disconnect screen seen
-    ; before it is gone (the user rejoined by hand).
+    ; before it is gone, along with any locked dialog in the old session.
     OnJoin() {
         if this._discSeen
             this._env.Log("recovery: Roblox joined a server: the disconnect seen before is over")
         this._discSeen := false, this._discFake := false, this._discAt := ""
+        this._unlock := false
     }
 
     ; App, after task after task was skipped because the mouse stayed locked

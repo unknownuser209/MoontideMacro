@@ -357,3 +357,45 @@ Test_Schedule_UsedWindowSurvivesRestart() {
         try FileDelete(p)
     }
 }
+
+Test_Schedule_HoldRetriesAfterUnavailableStateFile() {
+    parent := RegExReplace(StatTmpPath(), "\\[^\\]*$")
+    path := parent "\data\schedule_state.txt"
+    cfg := StatFakeCfg(Map("Schedule.enabled", 1, "Schedule.start", "06:00", "Schedule.end", "06:00"))
+    try {
+        r := RunSchedule(cfg, path)
+        r.Hold()
+        AssertEq(r.Tick("20261112120000", false, 0), "", "hold works in memory")
+        DirCreate(parent "\data")
+        r.Tick("20261112120015", false, 0)
+        AssertEq(RunSchedule(cfg, path).Tick("20261112120030", false, 0), "", "timer retries saving Stop once storage is available")
+    } finally
+        try DirDelete(parent, true)
+}
+
+Test_Schedule_AutomaticStopDoesNotOverwriteManualHold() {
+    cfg := StatFakeCfg(Map("Schedule.enabled", 1, "Schedule.start", "00:00", "Schedule.end", "00:00"))
+    s := RunSchedule(cfg)
+    s.Tick("20261112120000", false, 0)
+    s.NoteStart(true)
+    s.Hold()
+    s.NoteStop()
+    AssertEq(s.Tick("20261113120000", false, 0), "", "a delayed automatic stop leaves the manual hold in place")
+}
+
+Test_Stats_ClockRollbackDoesNotDoubleCountBookedTime() {
+    p := StatTmpPath()
+    try {
+        c := StatClock("20261112100000")
+        s := StatNew(c, p)
+        s.StartSession()
+        c.Set("20261112110000")
+        AssertTrue(s.Save(), "book the first hour")
+        c.Set("20261112103000")
+        AssertTrue(s.Save(), "save after the local clock goes back")
+        c.Set("20261112111500")
+        s.StopSession()
+        AssertEq(s.RunMs(), 4500000, "only time beyond what was already booked gets added")
+    } finally
+        try DirDelete(RegExReplace(p, "\\[^\\]*$"), true)
+}

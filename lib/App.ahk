@@ -249,7 +249,7 @@ class App {
         this._wizard := ""
         this._wizLang := ""          ; a language picked in the setup wizard (restart on close)
         this._whatsNew := ""
-        this._schedStarting := false
+        this._stopSerial := 0                      ; a Stop cancels a Start that's waiting on Roblox
         this._svc := Map("sched", 0, "sum", 0, "save", 0, "stats", 0, "hist", 0)
         this._svcErr := Map()
         this.state := App._Dep(d, "state", "")
@@ -562,7 +562,13 @@ class App {
 
     ; ---- control (hotkeys, buttons) ------------------------------------------
 
-    Start() {
+    Start(bySchedule := false, stopSerial := this._stopSerial) {
+        if (stopSerial != this._stopSerial)
+            return false
+        if this._UpdaterApplying() {
+            this.Log("Wait for the update to finish before starting the macro")
+            return false
+        }
         if this._started {
             if this.ctx.IsPaused()
                 return this.Resume()
@@ -594,6 +600,8 @@ class App {
                 this._Error("LogWatch: could not restart (" App._ErrText(e) ")")
             }
         }
+        if (stopSerial != this._stopSerial)
+            return false
         this._everStarted := true
         this.ctx.Reset()
         this._idle := this._IdleOn()            ; idle mode: reads only, no input (see _IdleTick)
@@ -603,7 +611,10 @@ class App {
             try this._WindowedStart()
         if this._fixOn                          ; the real app: the preset that fits Roblox's screen now
             try this._UseCalibration()
+        if (stopSerial != this._stopSerial)
+            return false
         this._started := true
+        Input.OnAct := () => (this._actAt := this.Now())     ; the task watchdog's clock
         ; speed (2026-11-13): 1 ms timer while running, so every wait and
         ; screen poll lands on time (Windows' default 15.6 ms ticks rounded
         ; each one up; counted with the walks' own requests)
@@ -668,7 +679,7 @@ class App {
             this.state.questIntervalMs := qi * 60000
         this.state.obbyIntervalMs := Sched.ObbyIntervalFrom(this.cfg.Get("Obby.intervalMin", 10))
         dry := this._DryRun()
-        this.Log("Started. Potion dry run " (dry ? "ON" : "OFF"))
+        this.Log("Started. Potion dry run " (dry ? "ON" : "OFF") (bySchedule ? " (schedule)" : ""))
         if !this._idle
             this._CheckRarePotionSetup()
         if (IsObject(this.chat) && HasMethod(this.chat, "Rebase"))
@@ -678,6 +689,8 @@ class App {
         ; message, so a webhook never gets two. Stop still routes `startstop`.
         this._Broadcast(Emoji.Moon " " Brand.Name, "## Macro started`nMade by " Credits.Name() "`n" App.DiscordLine, 0xF2A93B, App.StartFields(this.cfg))
         this.CheckCredits()
+        if (stopSerial != this._stopSerial)
+            return false
         win := this._idle ? "idle" : this._Window()
         if (win = "idle")
             this._IdleStart()                   ; no focus, no pause for the window, no input
@@ -687,10 +700,12 @@ class App {
             this._PauseFor(win)
         else if (this._Active() && this._taskMap.Has("fishing") && HasMethod(this._taskMap["fishing"], "LineInAtStart"))
             this._taskMap["fishing"].LineInAtStart(this.ctx)     ; a line a stop left out
+        if (stopSerial != this._stopSerial)
+            return false
         this.timerFn.Call(this._tickFn, App.TickMs)
         this._timerOn := true
         if IsObject(this.sched)
-            try this.sched.NoteStart(this._schedStarting)
+            try this.sched.NoteStart(bySchedule)
         this._PluginCall("OnStart")
         this._Status()
         return true
@@ -743,7 +758,10 @@ class App {
     }
 
     ; F3 / Stop buttons. Also the potion kill switch (spec 4.6a).
-    Stop(why := "F3") {
+    Stop(why := "F3", bySchedule := false) {
+        this._stopSerial += 1
+        if (!bySchedule && IsObject(this.sched))
+            try this.sched.Hold()
         this.ctx.Stop()
         if IsObject(this._testCtx)
             this._testCtx.Stop()
@@ -768,7 +786,7 @@ class App {
             this._uptime := this.Now() - this._startedAt
             if IsObject(this.daily)
                 try this.daily.StopSession(), this.daily.Save()
-            if IsObject(this.sched)
+            if (bySchedule && IsObject(this.sched))
                 try this.sched.NoteStop()
             this.Log("Stopped (" why ")")
             this._Send("startstop", "Macro stopped", "## Session summary`nStopped: " App._Cap(why), 0x0B2A5B, this._StopFields(this._uptime))
@@ -906,7 +924,10 @@ class App {
             return false
         this._awayAt.Push(now)
         front := App.FrontNote(this._frontFn)
+        stopSerial := this._stopSerial
         try this.roblox.Focus(2)
+        if (stopSerial != this._stopSerial || this._handPause)
+            return false
         if !this._Active() {
             if !this._stall.failTold
                 this.Log("Roblox could not be put back in front (nobody used the PC for " idle // 60000 " min); still paused." front)
@@ -1190,8 +1211,32 @@ class App {
         this._timerOn := false
     }
 
+    ; TASK WATCHDOG (tester's support zip, 2026-12-09 20:56..21:40 at
+    ; 1366x745): "task: memorymatch start", then nothing for 44 min while
+    ; biomes still logged (and "task: recovery start", 48 min, 2026-12-07).
+    ; A task that sends no click or key for StallMs is preempted once, so it
+    ; cleans up and the next task runs. Recovery waits on a rejoin with no
+    ; input and has its own limits. Paused time does not count.
+    static StallMs := 10 * 60000
+    static Stalled(name, actAt, now) => (name != "recovery" && now - actAt >= App.StallMs)
+    _actAt := 0
+    _stallTold := false
+    _Watchdog(now) {
+        cur := this._running
+        if !IsObject(cur) || this.ctx.IsPaused() {
+            this._actAt := now, this._stallTold := false
+            return
+        }
+        if (this._stallTold || !App.Stalled(cur.name, this._actAt, now))
+            return
+        this._stallTold := true
+        this.Log("watchdog: " cur.name " sent no click or key for " App.StallMs // 60000 " min: stopping it so the next task runs")
+        this.ctx.RequestPreempt()
+    }
+
     _Monitor(now, win) {
         cur := this._running
+        try this._Watchdog(now)
         if this.ctx.IsPaused()
             return
         ; the Limbo leave IS the recovery rejoin (_ToIsland): no window or
@@ -1439,6 +1484,7 @@ class App {
         ; lock is off; no probe (a mouse move and 150 ms on every catch)
         again := (task.name = "fishing" && this._lastTask = "fishing" && HasMethod(task, "YieldedClean") && task.YieldedClean())
         this._lastTask := ""
+        this._actAt := this.Now(), this._stallTold := false
         this.Log("task: " task.name " start")
         try {
             ; A settings save can interrupt between scheduling and this timer.
@@ -1864,7 +1910,7 @@ class App {
     ; a crash left it paused for hours). No screen read here: Roblox is not
     ; in front, an OCR would read whatever is.
     _MaybeAutoResume(win) {
-        if !this.ctx.IsPaused() || this.ctx.IsStopped() || IsObject(this._running)
+        if this._handPause || !this.ctx.IsPaused() || this.ctx.IsStopped() || IsObject(this._running)
             return
         if !(this._pauseReason = App.Msg["unfocused"][1] || this._pauseReason = App.Msg["notfs"][1] || this._pauseReason = App.Msg["missing"][1])
             return
@@ -2031,8 +2077,9 @@ class App {
     ; players drop into plugins\ (addons\DiscordControl.ahk), which only has
     ; the plugin API; Start / Resume bring Roblox to the front first, as F1 does.
     PluginStart() {
+        stopSerial := this._stopSerial
         try this._FrontRoblox()
-        return this.Start() ? true : false
+        return this.Start(false, stopSerial) ? true : false
     }
     PluginStop(why := "plugin") => this.Stop(why) ? true : false
     PluginResume() {
@@ -3286,8 +3333,14 @@ class App {
     _ScheduleTick() {
         if !IsObject(this.sched)
             return
-        act := this.sched.Tick(A_Now, this._started, IsObject(this.daily) ? this.daily.RunMs() : 0)
+        stopSerial := this._stopSerial
+        runMs := this._started ? this.Now() - this._startedAt : 0
+        act := this.sched.Tick(A_Now, this._started, runMs)
+        if (stopSerial != this._stopSerial)
+            return
         if (act = "start") {
+            if this._UpdaterApplying()
+                return
             ; a route tool or a task still stopping refuses Start: no focus
             ; grab every 15 s (review 2026-11-12); told once, tried again
             if (this._toolBusy || IsObject(this._running)) {
@@ -3299,15 +3352,14 @@ class App {
             this._schedBusyTold := false
             this.Log("Schedule: start time, starting")
             this._FrontRoblox()
-            this._schedStarting := true
-            try this.Start()
-            this._schedStarting := false
+            if !this._started
+                this.Start(true, stopSerial)
         } else if (act = "stop") {
             ; which rule stopped it: "stop time" read wrong after Schedule's
             ; "stop after N h" ended a manual run (2026-11-26)
-            why := App.SchedStopWhy(this.cfg, IsObject(this.daily) ? this.daily.RunMs() : 0)
+            why := App.SchedStopWhy(this.cfg, runMs)
             this.Log("Schedule: " why "; stopping")
-            this.Stop("schedule: " why)
+            this.Stop("schedule: " why, true)
         }
     }
 
@@ -3523,6 +3575,7 @@ class App {
 
     ; Installing is only safe while nothing runs.
     _UpdateSafe() => !this._started && !IsObject(this._running)
+    _UpdaterApplying() => IsObject(this._updater) && HasProp(this._updater, "Applying") && this._updater.Applying
 
     ; Dashboard "Check for updates" (manual) and the start-up check (false).
     OnCheckUpdate(manual := true) {

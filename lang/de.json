@@ -582,7 +582,7 @@
   "The id of the Discord channel the bot listens in (Developer Mode on, right-click the channel, Copy Channel ID).": "Die ID des Discord-Kanals, in dem der Bot zuhört (Entwicklermodus an, Rechtsklick auf den Kanal, Kanal-ID kopieren).",
   "The Discord user ids allowed to send commands, separated by commas. Everyone else is ignored.": "Die Discord-Nutzer-IDs, die Befehle senden dürfen, mit Kommas getrennt. Alle anderen werden ignoriert.",
   "What commands start with, for example ! for !status.": "Womit Befehle beginnen, zum Beispiel ! für !status.",
-  "Starts and stops the macro by itself at the times below.": "Startet und stoppt das Makro von selbst zu den Zeiten unten.",
+  "Starts and stops the macro by itself at the times below. Pressing Stop holds the schedule until you start the macro again.": "Startet und stoppt das Makro von selbst zu den Zeiten unten. Wenn du auf Stopp drückst, pausiert der Zeitplan, bis du das Makro wieder startest.",
   "When to start (24 hour clock, for example 22:00).": "Wann gestartet wird (24-Stunden-Uhr, zum Beispiel 22:00).",
   "When to stop (24 hour clock). An end before the start means overnight.": "Wann gestoppt wird (24-Stunden-Uhr). Ein Ende vor dem Start heißt über Nacht.",
   "Stops after this many hours even inside the window. 0 = no limit.": "Stoppt nach so vielen Stunden, auch innerhalb des Zeitfensters. 0 = kein Limit.",

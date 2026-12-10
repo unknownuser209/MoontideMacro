@@ -836,6 +836,42 @@ Test_Updater_InstallWhileInstallingOrStarted() {
         UpdClean(r2)
 }
 
+Test_Updater_RollbackCannotInterruptInstall() {
+    r := UpdMakeRoot()
+    try {
+        UpdInstallWithNotes(r)
+        nested := [""]
+        m := UpdMake(r, Map("version", "1.1", "download", (url, dest) => (UpdPut(dest, "zip"), nested[1] := m[1].Rollback())))
+        info := Map("url", "https://github.com/o/r/M.zip", "tag", "v1.2")
+        res := m[1].Install(info)
+        AssertTrue(!nested[1]["ok"], "a rollback cannot undo files during an install")
+        AssertTrue(res["ok"], "the install owns its staging directory")
+        AssertEq(m[2]["restart"], 1, "only the update restarts")
+        AssertTrue(FileExist(r "\backup\1.0\manifest.json"), "the existing rollback backup is kept")
+    } finally {
+        UpdClean(r)
+    }
+}
+
+Test_Updater_AppCannotStartWhileReplacingFiles() {
+    r := UpdMakeRoot()
+    try {
+        t := AppTestMake()
+        m := UpdMake(r)
+        t.app._updater := m[1]
+        start := []
+        m[1]._copy := (src, dst) => (InStr(src, "\update_tmp\x\") ? start.Push(t.app.Start()) : 0, FileCopy(src, dst, 1))
+        info := Map("url", "https://github.com/o/r/M.zip", "tag", "v1.1")
+        AssertTrue(m[1].Install(info)["ok"], "offline install completed")
+        AssertTrue(start.Length, "a start was attempted while replacing files")
+        for result in start
+            AssertTrue(!result, "Start is blocked during file replacement")
+        AssertTrue(t.app.Start(), "Start is available after the updater is done")
+    } finally {
+        UpdClean(r)
+    }
+}
+
 class UpdFakeDash {
     notes := []
     SetUpdate(version, note := "") => this.notes.Push(version "|" note)

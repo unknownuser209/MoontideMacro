@@ -76,6 +76,15 @@ Test_Presets_MatchToSystem() {
     AssertTrue(sys.w > 0 && sys.h > 0 && sys.scale >= 100, "this system's display is read")
 }
 
+Test_Presets_4By3FindExactClientSize() {
+    list := Calibrate.Presets(A_ScriptDir "\..\data\calibration.json")
+    for size in [[1440, 1080], [1024, 768], [1280, 960], [1600, 1200]] {
+        fit := Calibrate.NearestPreset(list, {w: size[1], h: size[2], scale: 100})
+        name := "calibration_" size[1] "x" size[2] "_100.json"
+        AssertTrue(IsObject(fit) && fit.fit = "exact" && InStr(fit.p.path, name), name " is an exact 4:3 match")
+    }
+}
+
 ; a laptop at 1920x1080, Windows scale 125% (dpi 120, work area ~1920x1020
 ; screen px): the shipped 1080p preset is the one picked, and the windows
 ; the macro places by their size stay on the screen and fit its height
@@ -141,7 +150,7 @@ Test_Presets_NearestForOtherSizes() {
     near := (w, h, sc := 100) => Calibrate.NearestPreset(list, {w: w, h: h, scale: sc})
     for c in [[3840, 2160, "2560x1440", "scaled"], [2560, 1600, "1920x1200", "scaled"], [3440, 1440, "2560x1440", "aspect"]
         , [1600, 900, "1600x900", "exact"], [1920, 1009, "1920x1080", "aspect"], [2880, 1800, "1920x1200", "scaled"]
-        , [1280, 1024, "1440x900", "aspect"], [3840, 2160, "2560x1440", "scaled", 150], [1366, 768, "1366x768", "exact"]] {
+        , [1280, 1024, "1280x960", "aspect"], [3840, 2160, "2560x1440", "scaled", 150], [1366, 768, "1366x768", "exact"]] {
         n := near(c[1], c[2], c.Length >= 5 ? c[5] : 100)
         AssertTrue(IsObject(n), c[1] "x" c[2] ": a preset")
         AssertEq(n.p.label " " n.fit, c[3] " " c[4], c[1] "x" c[2])

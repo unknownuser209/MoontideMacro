@@ -767,3 +767,103 @@ class AppRemoteHost {
     AppCall(name, args*) => HasMethod(this.app, name) ? this.app.%name%(args*) : ""
 }
 AppTestRemoteApi(t) => PluginApi(PluginHost({cfg: t.app.cfg, root: A_Temp, app: t.app, builtins: []}), Map("id", "discord_remote", "name", "Discord Control", "dir", "", "builtin", false, "settings", []))
+
+Test_App_Schedule_ManualStopStaysStoppedAcrossWindowsAndRestart() {
+    t := AppTestMake()
+    cfg := StatFakeCfg(Map("Schedule.enabled", 1, "Schedule.start", "06:00", "Schedule.end", "06:00"))
+    dir := A_Temp "\moontide_schedule_hold_" A_TickCount
+    DirCreate(dir)
+    path := dir "\schedule_state.txt"
+    try {
+        t.app.sched := RunSchedule(cfg, path)
+        AssertEq(t.app.sched.Tick("20261112120000", false, 0), "start", "schedule is armed")
+        AssertTrue(!t.app.Stop("F3"), "Stop also works before a scheduled run starts")
+        focus := t.rb.focusCalls
+        t.app._ScheduleTick()
+        AssertTrue(!t.app._started, "no surprise start while the player is in Roblox")
+        AssertEq(t.rb.focusCalls, focus, "no unexpected focus or input")
+
+        t.app.sched := RunSchedule(cfg, path)
+        AssertEq(t.app.sched.Tick("20261114120000", false, 0), "", "manual Stop survives app restart and new windows")
+        AssertTrue(t.app.Start(), "the player can still start on purpose")
+        t.app.sched := RunSchedule(cfg, path)
+        AssertEq(t.app.sched.Tick("20261115120000", false, 0), "start", "a deliberate Start re-arms the configured schedule")
+    } finally
+        try DirDelete(dir, true)
+}
+
+Test_App_Schedule_StopDuringFocusCancelsStart() {
+    t := AppTestMake()
+    t.app.sched := RunSchedule(StatFakeCfg(Map("Schedule.enabled", 1, "Schedule.start", "00:00", "Schedule.end", "00:00")))
+    t.rb.DefineProp("Focus", {Call: (self, *) => t.app.Stop("F3")})
+    t.app._ScheduleTick()
+    AssertTrue(!t.app._started, "stop cancels a start already bringing Roblox forward")
+}
+
+Test_App_Schedule_StopBeforeFocusLeavesRobloxAlone() {
+    t := AppTestMake()
+    s := AfFakeSched()
+    s.DefineProp("Tick", {Call: (*) => (t.app.Stop("F3"), "start")})
+    t.app.sched := s
+    t.app._ScheduleTick()
+    AssertEq(t.rb.focusCalls, 0, "the stale decision cannot grab focus after Stop")
+}
+
+Test_App_Schedule_AutoStopKeepsNextWindowArmed() {
+    t := AppTestMake()
+    cfg := StatFakeCfg(Map("Schedule.enabled", 1, "Schedule.start", "00:00", "Schedule.end", "00:00"))
+    sched := RunSchedule(cfg)
+    t.app.sched := sched
+    t.app._ScheduleTick()
+    AssertTrue(t.app._started, "scheduled start")
+    cfg.m["Schedule.maxHours"] := 1
+    t.clk.t += 7200000
+    t.app._ScheduleTick()
+    AssertTrue(!t.app._started, "the schedule stops at its limit")
+    AssertEq(sched.Tick(DateAdd(A_Now, 1, "Days"), false, 0), "start", "automatic stop keeps tomorrow armed")
+}
+
+Test_App_Schedule_StopDuringStartupDoesNotArmTimer() {
+    t := AppTestMake()
+    t.app.sched := RunSchedule(StatFakeCfg(Map("Schedule.enabled", 1, "Schedule.start", "00:00", "Schedule.end", "00:00")))
+    t.app.Start()
+    t.app.Stop("F3")
+    t.app.sched.NoteStart(false)
+    t.app.lwFactory := (*) => (t.app.Stop("F3"), t.lw)
+    timers := t.timers.Length
+    t.app._ScheduleTick()
+    AssertTrue(!t.app._started, "Stop during startup preparation must win")
+    AssertEq(t.timers.Length, timers, "no scheduler timer armed")
+    AssertEq(t.app.sched.Tick(A_Now, false, 0), "", "Stop still holds the schedule")
+}
+
+Test_App_Schedule_MaxHoursUsesElapsedRunTime() {
+    t := AppTestMake()
+    cfg := StatFakeCfg(Map("Schedule.enabled", 1, "Schedule.maxHours", 1))
+    t.app.sched := RunSchedule(cfg)
+    t.app.Start()
+    t.clk.t += 3600000
+    t.app._ScheduleTick()
+    AssertTrue(!t.app._started, "elapsed limit works independently of local-clock stats")
+}
+
+Test_App_ManualPauseBeatsLateRecoveryPause() {
+    t := AppTestMake()
+    t.app.Start()
+    t.app.Pause()
+    t.app._PauseFor("missing")    ; a window check began before the manual pause
+    t.app.DefineProp("_RejoinWaiting", {Call: (*) => true})
+    t.app._MaybeAutoResume("missing")
+    AssertTrue(t.app.ctx.IsPaused(), "recovery cannot resume a deliberate pause")
+}
+
+Test_App_ManualPauseBeatsAwayRefocus() {
+    t := AppTestMake()
+    t.app.Start()
+    t.app._PauseFor("unfocused")
+    t.app._idleMsFn := () => App.AwayMs
+    t.app._userBusyFn := () => false
+    t.rb.DefineProp("Focus", {Call: (self, *) => t.app.Pause()})
+    AssertTrue(!t.app._AwayRefocus(t.app.Now(), "ok"), "manual pause cancels the auto resume")
+    AssertTrue(t.app.ctx.IsPaused(), "stays paused after Roblox gets focus")
+}

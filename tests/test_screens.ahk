@@ -24,6 +24,257 @@ ScrRead(name, r, scale := 1) {
     return Ocr.ReadFile(ScrPath(name), r.x, r.y, r.w, r.h, scale)
 }
 
+Test_Screens_4By3_CatchCardCloseAndResult() {
+    ScrnAt(0, 0, 1440, 1080, () => (
+        fc := FsRead("coords")["fishing"],
+        mapped := FishingTask.MapFishing(fc),
+        close := Screen.Pt(mapped["close"][1], mapped["close"][2]),
+        ; Live 2026-12-09: the Tire card's X is at client 872,343.
+        AssertTrue(Abs(close.x - 872) <= 8 && Abs(close.y - 343) <= 8,
+            "catch card's X; got " close.x "," close.y),
+        r := mapped["result"]["rect"],
+        txt := ScrMappedFileIO("catch_card_1440x1080").Ocr(r[1], r[2], r[3], r[4], FishingTask.CardScale),
+        AssertEq(FishingTask.CardKindOf(txt, mapped["result"]["failWords"]), "caught", "real Tire catch reads")))
+}
+
+Test_Screens_4By3_LiveReelBarIsDetected() {
+    d := FsMakeCfg()
+    try {
+        ScrnAt(0, 0, 1440, 1080, () => (
+            g := MatchFileGrab(ScrPath("fishing_reel_1440x1080")),
+            task := FishingTask(d.cfg, SchedState(), FsDeps(FsIO())),
+            task.deps.grab := (x1, x2, ys, stride) => ScrStripRows(g, x1, x2, ys, stride),
+            AssertTrue(task._ReelUp(), "bright reel frame, arrow and fill read at 1440x1080"),
+            rc := task._Fc()["reel"], rows := task._ReelRows(rc, rc["borderYs"]),
+            scan := FishLogic.ReelScan(rows[1], rows[2], rc["x1"], rc["stride"]),
+            AssertTrue(scan.m && scan.p2 && scan.fill != "", "reel detects its arrow, fish and click bar")))
+    } finally
+        FsClean(d.dir)
+}
+
+Test_Screens_4By3_RollBoxFollowsTheButtonWidth() {
+    ScrnAt(0, 0, 1440, 1080, () => (
+        r := Screen.WithMode(SetupCheck.RollMode(), () => Screen.Rect(SetupCheck.RollBox)),
+        ; Live 2026-12-09: the Roll outline is at client x 630..809, y 975..1014.
+        AssertTrue(Abs(r.x - 630) <= 3 && Abs(r.w - 180) <= 4, "Roll box follows the full button width"),
+        io := ScrMappedFileIO("world_hud_1440x1080"),
+        b := SetupCheck.RollBox,
+        txt := Screen.WithMode(SetupCheck.RollMode(), () => io.Ocr(b.x, b.y, b.w, b.h)),
+        AssertTrue(RegExMatch(txt, SetupCheck.RollRe), "Roll reads from the game HUD")))
+}
+
+Test_Screens_4By3_CollectionsAreDetectedAndCanBeClosed() {
+    ScrnAt(0, 0, 1440, 1080, () => (
+        io := ScrMappedFileIO("aura_collections_1440x1080"),
+        AssertTrue(Input.CollectionsUp(io), "real Collections screen reads"),
+        AssertTrue(Input._ExitSeen(io), "squeezed [Exit] can be identified"),
+        design := Input._ExitAt(io),
+        AssertTrue(IsObject(design), "squeezed [Exit] has a click point"),
+        p := Screen.Pt(design.x, design.y),
+        AssertTrue(p.x >= 264 && p.x <= 315 && p.y >= 113 && p.y <= 145, "actual [Exit] hitbox; got " p.x "," p.y),
+        AssertTrue(!Input.CollectionsUp(ScrMappedFileIO("world_hud_1440x1080")), "world HUD is not Collections")))
+}
+
+Test_Screens_4By3_RecoveryCanClickTheRealTitleScreen() {
+    ScrnAt(0, 0, 1440, 1080, () => (
+        io := ScrFisherCloseIO("title_play_1440x1080", 198, 1001),
+        AssertTrue(Input.TitleUp(io), "Play and Changelogs read on the real title screen"),
+        AssertEq(Input.ClickPlay(SchedCtx(), io), 1, "recovery clicks Play"),
+        AssertTrue(io.closed, "click hits the actual Play button")))
+}
+
+class ScrMappedFileIO extends RcFileWordIO {
+    __New(name) => super.__New(ScrPath(name))
+
+    Ocr(x, y, w, h, scale := 1) => Ocr.ReadFile(this.path, x, y, w, h, scale)
+}
+
+Test_Screens_4By3_SellClosesTheRealShopAndDialog() {
+    data := FsMakeCfg()
+    try {
+        ScrnAt(0, 0, 1440, 1080, () => ScrFisherClose(data.cfg, "fishing_shop_1440x1080", 1088, 267, (t) => t._CloseShop(SchedCtx())))
+        ScrnAt(0, 0, 1440, 1080, () => ScrFisherClose(data.cfg, "flarg_dialog_1440x1080", 970, 893, (t) => t._LeaveDialog(SchedCtx())))
+    } finally
+        FsClean(data.dir)
+}
+
+Test_Screens_4By3_SellSeesTheFirstFishTile() {
+    data := FsMakeCfg()
+    try {
+        ScrnAt(0, 0, 1440, 1080, () => (
+            t := SellTask(data.cfg, SchedState(), {io: ScrFisherCloseIO("fishing_shop_sell_1440x1080", 0, 0), log: (s) => 0}),
+            more := t._coords["sell"]["loop"]["more"],
+            xs := FishLogic.Xs(more["rect"][1], more["rect"][3], more["stride"]),
+            AssertEq(ScrFishTileGrid(t, xs, more, "fishing_shop_sell_1440x1080"), 1, "Marlin is present on the first tile"),
+            AssertEq(ScrFishTileGrid(t, xs, more, "world_hud_1440x1080"), 0, "the empty area is not a fish tile")))
+    } finally
+        FsClean(data.dir)
+}
+
+Test_Screens_4By3_StellaWorkshopTitleSearchAndClose() {
+    preset := Json.Parse(FileRead(A_ScriptDir "\..\data\presets\calibration_1440x1080_100.json", "UTF-8"))["steps"]
+    ScrnAt(0, 0, 1440, 1080, () => Screen.WithMode(Calibrate.ModeOf("cauldron_gui"), () => (
+        io := ScrMappedFileIO("stella_workshop_1440x1080"),
+        gui := preset["cauldron_gui"],
+        task := CraftTask({ocr: ObjBindMethod(io, "Ocr")}),
+        AssertTrue(task._WorkshopUp(Map("cauldron_gui", {x: gui["x"], y: gui["y"], w: gui["w"], h: gui["h"]})), "Stella's title reads"),
+        search := Screen.Pt(preset["cauldron_search"]["x"], preset["cauldron_search"]["y"]),
+        AssertTrue(search.x >= 1052 && search.x <= 1398 && search.y >= 320 && search.y <= 346, "search point is inside the field"),
+        close := Screen.Pt(preset["cauldron_close"]["x"], preset["cauldron_close"]["y"]),
+        AssertTrue(Abs(close.x - 1388) <= 9 && Abs(close.y - 272) <= 9, "workshop X is under the click"))))
+}
+
+Test_Screens_4By3_StellaRewalksAfterThePortalMiss() {
+    ScrnAt(0, 0, 1440, 1080, ScrStellaRewalk)
+}
+
+ScrStellaRewalk() {
+    ; Live 2026-12-09 14:02:59: three F presses left the player at the portal.
+    ; A walk that reached Stella in the same layout opens her workshop.
+    missed := ScrMappedFileIO("stella_portal_after_walk_1440x1080")
+    opened := ScrMappedFileIO("stella_workshop_1440x1080")
+    rig := CrMake(Map("cauldron", true, "toast", false, "gets", Map("Craft.enabled", 0)))
+    io := rig.io
+    rig.t._env.cal.r["cauldron_gui"] := {x: 1861, y: 222, w: 586, h: 35}
+    rig.t._env.ocrFn := (x, y, w, h, scale := 1) => x = 1861
+        ? (io.Count("down a") > 1 ? opened : missed).Ocr(x, y, w, h, scale)
+        : CrOcrRead(rig.ocr, x, y, w, h)
+    rig.t.Run(SchedCtx())
+    AssertEq(io.Count("down a"), 2, "the missing workshop triggers one fresh walk")
+    AssertTrue(io.Idx("type Heavenly Potion") > 0, "recipe search starts after the real Workshop title reads")
+    AssertEq(rig.wh.Count("errors"), 0, "a successful retry clears the open failure")
+}
+
+Test_Screens_4By3_WidthScaledAuraStorageAndQuestPanel() {
+    preset := Json.Parse(FileRead(A_ScriptDir "\..\data\presets\calibration_1440x1080_100.json", "UTF-8"))["steps"]
+    ScrnAt(0, 0, 1440, 1080, () => (
+        Screen.WithMode("C", () => ScrAuraStorage43(preset)),
+        quest := preset["quest_board_rect"],
+        area := QuestsTask.Panel({x: quest["x"], y: quest["y"], w: quest["w"], h: quest["h"]}),
+        io := ScrMappedFileIO("quest_board_1440x1080"),
+        read := Screen.WithMode(Calibrate.ModeOf("quest_board_rect"), () => io.Ocr(area.x, area.y, area.w, area.h)),
+        AssertTrue(QuestsTask.PanelUp(read) && RegExMatch(read, "i)st[ao]rf[ao]ll"), "the current quest title reads")))
+}
+
+Test_Screens_4By3_1024AuraSidebarOpensStorage() {
+    ScrnAt(0, 0, 1024, 768, ScrAuraSidebar1024)
+}
+
+ScrAuraSidebar1024() {
+    ; Live 2026-12-09 14:55:15: the calibrated click opened Collections.
+    AssertTrue(Input.CollectionsUp(ScrMappedFileIO("aura_collections_wrong_sidebar_1024x768")), "the failed swap opened Aura Collections")
+    steps := Json.Parse(FileRead(A_ScriptDir "\..\data\presets\calibration_1024x768_100.json", "UTF-8"))["steps"]
+    points := Map()
+    for id in ObbyTask.AuraIds
+        points[id] := {x: steps[id]["x"], y: steps[id]["y"], color: steps[id]["color"]}
+    cal := CrCal(points, [], Map("aura_tile_rect", {x: 1056, y: 548, w: 78, h: 66}))
+    task := ObbyTask({cal: cal})
+    p := task._AuraCal().aura_open
+    click := Screen.WithMode("C", () => Screen.Pt(p.x, p.y))
+    ; The upper two borders in flarg_dialog_1024x768 are y268..304 and y307..343.
+    AssertTrue(click.x >= 8 && click.x <= 45 && click.y >= 268 && click.y <= 304,
+        "the click must hit Storage above Collections, got " click.x "," click.y)
+    cal.p["aura_open"] := Screen.WithMode("C", () => Screen.Inv(21, 286))
+    cal.DefineProp("RecordedAt", {Call: (self, id) => "1024x768"})
+    p := task._AuraCal().aura_open
+    capture := Screen.WithMode("C", () => Screen.Pt(p.x, p.y))
+    AssertEq(capture.y, 286, "a manual capture at this client size is already in the current layout")
+}
+
+Test_Screens_4By3_ObbyFindsTheBuffListPlus() {
+    ScrnAt(0, 0, 1440, 1080, () => (
+        on := MatchFileGrab(ScrPath("obby_buff_1440x1080")),
+        old := {x: 1997, y: 1400, color: 0xFFFFFF},
+        task := ObbyTask({io: {GrabScreen: (self, x, y, w, h) => RsGrab(on, x, y, w, h, w, h)}}),
+        p := task._BuffExpandPoint(old),
+        AssertTrue(IsObject(p), "buff list plus is present"),
+        click := Screen.Pt(p.x, p.y),
+        AssertTrue(Abs(click.x - 1008) <= 3 && Abs(click.y - 1048) <= 3, "buff list plus, got " click.x "," click.y),
+        off := MatchFileGrab(ScrPath("aura_collections_1440x1080")),
+        task := ObbyTask({io: {GrabScreen: (self, x, y, w, h) => RsGrab(off, x, y, w, h, w, h)}}),
+        AssertTrue(!IsObject(task._BuffExpandPoint(old)), "Aura Collections has no buff list plus")))
+}
+
+Test_Screens_4By3_ObbyFindsTheOpenBuffListMinus() {
+    ScrnAt(0, 0, 1440, 1080, () => (
+        on := MatchFileGrab(ScrPath("obby_buffs_open_1440x1080")),
+        task := ObbyTask({rect: (x, y, w, h) => ScrGrabDesign(on, x, y, w, h)}),
+        expand := {x: 1997, y: 1400, color: 0xFFFFFF},
+        p := task._BarMinus(expand),
+        AssertTrue(IsObject(p), "the expanded buff list's minus is found"),
+        click := Screen.Pt(p.x, p.y),
+        AssertTrue(Abs(click.x - 667) <= 5 && Abs(click.y - 1048) <= 3, "minus is under click, got " click.x "," click.y),
+        off := MatchFileGrab(ScrPath("obby_buff_1440x1080")),
+        task := ObbyTask({rect: (x, y, w, h) => ScrGrabDesign(off, x, y, w, h)}),
+        AssertTrue(!IsObject(task._BarMinus(expand)), "no minus on the collapsed buff list")))
+}
+
+Test_Screens_4By3_ObbyFindsTheShortPlusAt1024() {
+    ScrnAt(0, 0, 1024, 768, () => (
+        frame := MatchFileGrab(ScrPath("flarg_dialog_1024x768")),
+        task := ObbyTask({io: {GrabScreen: (self, x, y, w, h) => RsGrab(frame, x, y, w, h, w, h)}}),
+        p := task._BuffExpandPoint({x: 1997, y: 1400, color: 0xFFFFFF}),
+        AssertTrue(IsObject(p), "small buff list plus found"),
+        click := Screen.Pt(p.x, p.y),
+        AssertTrue(Abs(click.x - 710) <= 3 && Abs(click.y - 745) <= 3, "1024x768 plus; got " click.x "," click.y)))
+}
+
+Test_Screens_4By3_ObbyFindsTheActiveBlessing() {
+    ScrnAt(0, 0, 1440, 1080, () => (
+        frame := MatchFileGrab(ScrPath("obby_blessing_1440x1080")),
+        task := ObbyTask({rect: (x, y, w, h) => ScrGrabDesign(frame, x, y, w, h)}),
+        AssertTrue(task._BarStar({x: 1696, y: 1402, color: 0xD4FFFF}), "real Basic Blessing is visible in the expanded list")))
+}
+
+ScrGrabDesign(g, x, y, w, h) {
+    r := Screen.Rect(x, y, w, h)
+    return RsGrab(g, r.x, r.y, r.w, r.h, w, h)
+}
+
+ScrAuraStorage43(preset) {
+    io := ScrMappedFileIO("aura_storage_1440x1080")
+    search := preset["aura_search"]
+    b := ObbyTask.StorageBox
+    AssertTrue(RegExMatch(io.Ocr(search["x"] + b.dx, search["y"] + b.dy, b.w, b.h, 2), ObbyTask.StorageRe), "Aura Storage title reads")
+    equip := preset["aura_equip"], b := ObbyTask.ButtonBox
+    AssertTrue(RegExMatch(io.Ocr(equip["x"] + b.dx, equip["y"] + b.dy, b.w, b.h, 2), "i)equip"), "the Sailor Equip button reads")
+    close := preset["aura_close"], p := Screen.Pt(close["x"], close["y"])
+    AssertTrue(Abs(p.x - 1059) <= 8 && Abs(p.y - 359) <= 8, "Aura Storage X is under the recorded close point")
+}
+
+ScrFishTileGrid(task, xs, more, frame) {
+    g := MatchFileGrab(ScrPath(frame))
+    old := Pixel._getter
+    Pixel._getter := (x, y) => g(x, x, [y])[1][1]
+    try
+        return task._GridWait(SchedCtx(), xs, more)
+    finally
+        Pixel._getter := old
+}
+
+ScrFisherClose(cfg, frame, x, y, close) {
+    io := ScrFisherCloseIO(frame, x, y)
+    point := (id) => id = "fisher_leave" ? {x: 1676, y: 1260} : {x: 865, y: 1257}
+    deps := {io: io, log: (s) => 0, cal: {Point: (self, id) => point(id)}}
+    t := SellTask(cfg, SchedState(), deps)
+    AssertEq(close(t), 1, frame ": closed through the actual button; last click " io.p.x "," io.p.y)
+    AssertTrue(io.closed, frame ": click hit the button")
+}
+
+class ScrFisherCloseIO extends ScrMappedFileIO {
+    __New(frame, x, y) {
+        super.__New(frame)
+        this.target := {x: x, y: y}
+        this.p := {x: 0, y: 0}
+        this.closed := false
+    }
+
+    MoveTo(x, y) => this.p := Screen.Pt(x, y)
+    Wait(ms, ctx := "") => true
+    ClickHere() => this.closed := Abs(this.p.x - this.target.x) <= 10 && Abs(this.p.y - this.target.y) <= 12
+    Ocr(x, y, w, h, scale := 1) => this.closed ? "" : super.Ocr(x, y, w, h, scale)
+}
+
 Test_Screens_BoundCheckRejectsOtherInventoryDescriptions() {
     r := PtRig(Map("potCfg", Map("potions", [PtEntry("Potion of Bound", "Potion of Bound", "Gives you [Binding]")])))
     try {

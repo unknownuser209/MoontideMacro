@@ -6,15 +6,10 @@
 ; fullscreen (Roblox.ClientOk), so the client rect is its monitor: origin 0,0
 ; on the primary monitor, the monitor's origin on another one.
 ;
-; Rule (a hypothesis about Sol's RNG's UI until checked live at each size):
-;   s  = min(ch / 1440, cw / 2560)   scale; by HEIGHT for 16:9 and wider
-;                                    (Roblox's FOV is vertical), by width for
-;                                    narrower (16:10, 5:4) so nothing maps
-;                                    off the client
-;   a 2560*s x 1440*s design box sits in the client: centred ("C"), or pinned
-;   to the left / right edge ("L" / "R", HUD that hugs a window edge on an
-;   ultrawide) and top / bottom ("T" / "B", only differs on 16:10 / 5:4).
-;   An anchor is a string of those letters ("C", "R", "BR"); default "C".
+; The default mode ("S") stretches design x and y to the client. Centred
+; panels can use the width ("C") or height ("H"); the quest panel uses the
+; smaller scale ("RH") from the right edge. Lengths and OCR use the smaller
+; scale. The anchor arguments are retained for legacy callers.
 ;
 ; At a 2560x1440 client at 0,0 (Screen.IsIdentity()) every function returns
 ; its input UNCHANGED (no rounding), so that size behaves bit for bit as
@@ -109,6 +104,19 @@ class Screen {
 
     static IsIdentity() => (Screen.cx = 0 && Screen.cy = 0 && Screen.cw = Screen.DesignW && Screen.ch = Screen.DesignH)
 
+    static IsFourThree() => Screen.cw * 3 = Screen.ch * 4
+
+    ; Live 2026-12-09, all four 4:3 clients: Flarg's panel is half the client
+    ; wide and starts at 5/8 of its height. The 1440x1080 box was 722x181
+    ; vs 1180x294 at 2560x1440. Return design px for the usual stretched IO.
+    static FisherDialog(x, y) => Screen.IsFourThree()
+        ? {x: Round(1280 + (x - 1280) * 1280 / 1180), y: Round(900 + (y - 900) * 960 / 1180)}
+        : {x: x, y: y}
+
+    ; Fishing Shop frame still stretches. At 1440x1080 its right edge is
+    ; x1117 and the X is 29 px inward (38 px at 1440p, scaled by height).
+    static FisherShopClose(xy) => Screen.IsFourThree() ? [Round(1984 - (1984 - 1946) * Screen.sy / Screen.sx), 356] : xy
+
     ; Real 1440p: the identity AND Windows at 100 %. IsIdentity() is only the
     ; maths (a 2560x1440 client maps 1:1 at any scale); at 150 % the same
     ; client shows the 1706x960 layout x1.5, Roblox's own top bar is 87 px
@@ -152,12 +160,17 @@ class Screen {
     ; so every tested size maps as before.
     static E => Screen.sx
 
+    ; Live 1440x1080 (2026-12-09): Roll was 180 of its 240 design px wide,
+    ; centred on the client. Its width and height both follow the height ratio.
+    static _HeightX() => Screen.cx + (Screen.cw - Screen.DesignW * Screen.sy) / 2
+
     static X(px, anchor := "C") {
         if Screen.IsIdentity()
             return px
         switch Screen.Mode {
             case "C": return Round(Screen.cx + (Screen.cw - Screen.DesignW * Screen.E) / 2 + px * Screen.E)
             case "RH": return Round(Screen.cx + Screen.cw - (Screen.DesignW - px) * Screen.s)
+            case "H": return Round(Screen._HeightX() + px * Screen.sy)
         }
         return Round(Screen.cx + px * Screen.sx)
     }
@@ -208,6 +221,8 @@ class Screen {
             case "RH":
                 return {x: Round(Screen.DesignW - (Screen.cx + Screen.cw - sx) / Screen.s)
                     , y: Round((sy - Screen.cy - (Screen.ch - Screen.DesignH * Screen.s) / 2) / Screen.s)}
+            case "H":
+                return {x: Round((sx - Screen._HeightX()) / Screen.sy), y: Round((sy - Screen.cy) / Screen.sy)}
         }
         return {x: Round((sx - Screen.cx) / Screen.sx), y: Round((sy - Screen.cy) / Screen.sy)}
     }

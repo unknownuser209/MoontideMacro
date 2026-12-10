@@ -112,7 +112,7 @@ class LogWatch {
     _backfilling := true             ; true until the first read completes
     _backfillTs := ""                ; ts of the last biome change seen during backfill
     _merchantSeen := Map()           ; name -> YYYYMMDDHH24MISS of last emitted event
-    _seen := Map()                   ; path -> {offset, skip, join, joinTs} of logs read before (Poll)
+    _seen := Map()                   ; path -> read position and join state of logs read before (Poll)
 
     __New(dir := "") {
         this.Dir := (dir != "") ? RTrim(dir, "\/") : EnvGet("LOCALAPPDATA") "\Roblox\logs"
@@ -302,15 +302,19 @@ class LogWatch {
             ; made): on from where it was left, its old lines are no news
             ; (live 2026-11-24 13:27:47: three old biomes came again, cards too)
             if (this.Path != "" && this.Offset >= 0)
-                this._seen[this.Path] := {offset: this.Offset, skip: this._skipFirst, join: this.CurrentJoin, joinTs: this._joinTs, privJob: this._privJob}
+                this._seen[this.Path] := {offset: this.Offset, skip: this._skipFirst, join: this.CurrentJoin
+                    , joinTs: this._joinTs, privJob: this._privJob, dropped: this._dropped
+                    , lastReq: this._lastReq, tele: this._tele, pending: this._pending
+                    , pendingAt: this._pendingAt, pendingTs: this._pendingTs, pendingJob: this._pendingJob, samePriv: this._samePriv}
             this.Path := path
             this.Offset := -1
-            this.CurrentJoin := "", this._lastReq := "", this._joinTs := "", this._tele := ""
-            this._privJob := "", this._dropped := false
+            this._ClearJoinState()
             if this._seen.Has(path) {
                 s := this._seen.Delete(path)
                 this.Offset := s.offset, this._skipFirst := s.skip, this.CurrentJoin := s.join, this._joinTs := s.joinTs
-                this._privJob := s.privJob
+                this._privJob := s.privJob, this._dropped := s.dropped
+                this._lastReq := s.lastReq, this._tele := s.tele, this._pending := s.pending
+                this._pendingAt := s.pendingAt, this._pendingTs := s.pendingTs, this._pendingJob := s.pendingJob, this._samePriv := s.samePriv
             }
             if (this._seen.Count > 16)
                 this._seen.Clear()
@@ -339,6 +343,12 @@ class LogWatch {
 
     _JoinWaitOver() => this._pending && ((LogWatch.TickFn)() - this._pendingAt >= LogWatch.JOIN_WAIT_MS)
 
+    _ClearJoinState() {
+        this.CurrentJoin := "", this._lastReq := "", this._joinTs := "", this._tele := ""
+        this._privJob := "", this._dropped := false
+        this._pending := false, this._pendingAt := 0, this._pendingTs := "", this._pendingJob := "", this._samePriv := false
+    }
+
     _ReadNew(f, events) {
         try {
             size := f.Length
@@ -348,6 +358,8 @@ class LogWatch {
         backfill := this._backfilling
         if (this.Offset < 0 || this.Offset > size) {
             ; first open on this file, or it was truncated/rewritten
+            if (this.Offset > size)
+                this._ClearJoinState()
             start := (this.Offset < 0) ? Max(0, size - LogWatch.TAIL_BYTES) : 0
             if (start > 0) {
                 ; the join is near the top of a session's log, far above the

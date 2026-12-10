@@ -591,7 +591,7 @@
   "The id of the Discord channel the bot listens in (Developer Mode on, right-click the channel, Copy Channel ID).": "ID kênh Discord mà bot lắng nghe (bật Chế độ nhà phát triển, nhấp chuột phải vào kênh, Sao chép ID kênh).",
   "The Discord user ids allowed to send commands, separated by commas. Everyone else is ignored.": "Các ID người dùng Discord được phép gửi lệnh, ngăn cách bằng dấu phẩy. Mọi người khác bị bỏ qua.",
   "What commands start with, for example ! for !status.": "Ký tự mở đầu lệnh, ví dụ ! cho !status.",
-  "Starts and stops the macro by itself at the times below.": "Tự bắt đầu và dừng macro vào các giờ bên dưới.",
+  "Starts and stops the macro by itself at the times below. Pressing Stop holds the schedule until you start the macro again.": "Tự bắt đầu và dừng macro vào các giờ bên dưới. Khi bạn nhấn Dừng, lịch sẽ tạm ngưng cho đến khi bạn khởi động lại macro.",
   "When to start (24 hour clock, for example 22:00).": "Khi nào bắt đầu (đồng hồ 24 giờ, ví dụ 22:00).",
   "When to stop (24 hour clock). An end before the start means overnight.": "Khi nào dừng (đồng hồ 24 giờ). Giờ kết thúc trước giờ bắt đầu nghĩa là qua đêm.",
   "Stops after this many hours even inside the window. 0 = no limit.": "Dừng sau từng ấy giờ, kể cả khi còn trong khung giờ. 0 = không giới hạn.",

@@ -206,6 +206,7 @@ class Updater {
     }
 
     Enabled => (this.repo != "")
+    Applying := false   ; backing up or replacing files, after the download
 
     Log(t) {
         try this._log.Call(t)
@@ -281,7 +282,8 @@ class Updater {
             return this._Fail("Update: already installing")
         this._busy := true
         try return this._Install(info)
-        finally this._busy := false
+        finally
+            this.Applying := false, this._busy := false
     }
 
     _Install(info) {
@@ -306,6 +308,7 @@ class Updater {
             src := Updater._FindRoot(ex)
             if (src = "")
                 throw Error("the download has no Vesper.ahk")
+            this.Applying := true
             if !this._stopped.Call()           ; F1 while it downloaded: nothing replaced
                 throw Error("the macro was started while the update downloaded")
             rels := []
@@ -452,6 +455,16 @@ class Updater {
     }
 
     Rollback() {
+        if this._busy
+            return this._Fail("Go back: an update or rollback is already in progress")
+        this._busy := true
+        this.Applying := true
+        try return this._Rollback()
+        finally
+            this.Applying := false, this._busy := false
+    }
+
+    _Rollback() {
         if !this._stopped.Call()
             return this._Fail("Go back: stop the macro first")
         b := this.LastBackup()

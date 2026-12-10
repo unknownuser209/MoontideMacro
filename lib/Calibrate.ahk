@@ -336,6 +336,10 @@ class Calibrate {
     static ModeRH := ["quest_board_rect", "quest_accept", "quest_dismiss"]
     static ModeOf(id) {
         id := String(id)
+        ; Live 1440x1080, 2026-12-09: Stella's title, search and close are
+        ; in panels scaled by width and centred vertically on the client.
+        if (Screen.IsFourThree() && SubStr(id, 1, 9) = "cauldron_")
+            return "C"
         for p in Calibrate.ModeRH
             if (id = p)
                 return "RH"
@@ -343,6 +347,24 @@ class Calibrate {
             if (SubStr(id, 1, StrLen(p)) = p)
                 return "C"
         return "S"
+    }
+
+    ; A manual 4:3 recording already uses the actual button position. The
+    ; shipped and widescreen positions need the live 4:3 dialog adjustment.
+    static FisherPoint(id, pt, cal) {
+        if !Screen.IsFourThree() || !IsObject(pt)
+            return pt
+        at := HasMethod(cal, "RecordedAt") ? cal.RecordedAt(id) : ""
+        if RegExMatch(at, "^(\d+)x(\d+)$", &m) && m[1] * 3 = m[2] * 4
+            return pt
+        if (id = "fisher_shop_close") {
+            xy := Screen.FisherShopClose([pt.x, pt.y])
+            p := {x: xy[1], y: xy[2]}
+        } else
+            p := Screen.FisherDialog(pt.x, pt.y)
+        out := pt.Clone()
+        out.x := p.x, out.y := p.y
+        return out
     }
 
     ; ok | missing | bad  (state of the file at last load)

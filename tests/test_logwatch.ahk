@@ -466,3 +466,51 @@ Test_LogWatch_RollIsALiveEventNotBackfill() {
         LwTmpClean(d)
     }
 }
+
+Test_LogWatch_SwitchedFileDoesNotFinishOldPendingJoin() {
+    d := LwTmpDir()
+    oldClock := LogWatch.TickFn
+    now := 5000
+    LogWatch.TickFn := () => now
+    try {
+        a := d "\a_Player_A_last.log", b := d "\b_Player_B_last.log"
+        FileAppend("", a)
+        lw := LogWatch(d)
+        lw.Poll()
+        FileAppend("2026-11-27T01:00:00.000Z,1,1 [FLog::Output] ! Joining game 'old-job'`n", a)
+        AssertEq(LwEvStr(lw.Poll()), "", "old join waiting for load time")
+        FileSetTime("20261127010000", a, "M")
+        FileAppend("2026-11-27T01:00:10.000Z,1,1 [FLog::Output] loading`n", b)
+        FileSetTime("20261127010010", b, "M")
+        now += LogWatch.JOIN_WAIT_MS + 1
+        AssertEq(LwEvStr(lw.Poll()), "", "no join from the old Roblox process")
+        AssertEq(lw.Path, b, "new Roblox process is being watched")
+        AssertEq(lw.CurrentJoin, "", "its server type remains unknown")
+    } finally {
+        LogWatch.TickFn := oldClock
+        LwTmpClean(d)
+    }
+}
+
+Test_LogWatch_TruncatedFileDoesNotFinishOldPendingJoin() {
+    d := LwTmpDir()
+    oldClock := LogWatch.TickFn
+    now := 5000
+    LogWatch.TickFn := () => now
+    try {
+        a := d "\a_Player_A_last.log"
+        FileAppend("", a)
+        lw := LogWatch(d)
+        lw.Poll()
+        FileAppend("2026-11-27T01:00:00.000Z,1,1 [FLog::Output] ! Joining game 'old-job'`n", a)
+        AssertEq(LwEvStr(lw.Poll()), "", "old join waiting for load time")
+        f := FileOpen(a, "w", "UTF-8-RAW")
+        f.Write("loading`n"), f.Close()
+        now += LogWatch.JOIN_WAIT_MS + 1
+        AssertEq(LwEvStr(lw.Poll()), "", "no join from the truncated contents")
+        AssertEq(lw.CurrentJoin, "", "its server type remains unknown")
+    } finally {
+        LogWatch.TickFn := oldClock
+        LwTmpClean(d)
+    }
+}

@@ -232,14 +232,14 @@ class Dashboard {
     ; Sidebar hubs, each a tab strip of pages (every page is in exactly one).
     ; icon: a glyph name (not drawn yet).
     static Hubs := [
-        {name: "Home", icon: "home", pages: ["Run", "Stats", "Log"]},
+        {name: "Home", icon: "home", pages: ["Run", "Stats"]},
         {name: "Farming", icon: "bolt", pages: ["Fishing", "Craft", "Merchants", "Limbo"]},
         {name: "Quests & events", icon: "star", pages: ["Quests", "Obby & Memory", "Biome items"]},
         {name: "Biomes & Potions", icon: "moon", pages: ["Biomes & Potions", "Potions"]},
         {name: "Discord & Clips", icon: "bell", pages: ["Webhooks", "Clips", "Summary"]},
         {name: "Plugins", icon: "puzzle", pages: ["Plugins", "Plugin settings", "Plugin page"]},
         {name: "Settings", icon: "gear", pages: ["Settings", "Look", "Schedule", "Profiles"]},
-        {name: "Help", icon: "info", pages: ["Check", "Calibrate", "Tools", "Dev tools", "Credits"]}
+        {name: "Help", icon: "info", pages: ["Check", "Calibrate", "Tools", "Dev tools", "Credits", "Log"]}
     ]
     static TabLabels := Map("Run", "Overview", "Craft", "Crafting", "Biomes & Potions", "Biomes", "Webhooks", "Discord", "Tools", "Routes"
         , "Summary", "Daily summary", "Check", "Check & help", "Settings", "General")
@@ -813,7 +813,7 @@ class Dashboard {
     Log(text) {
         line := SubStr(UiLogic.LogLine(text, this._Secrets()), 1, 400)
         this._logBuf.Push(line)
-        if (this._active = 1 || this._active = Dashboard.LogPage)
+        if (this._active = Dashboard.LogPage)
             this._FlushLog()
     }
 
@@ -849,7 +849,7 @@ class Dashboard {
                 if (c.Type = "ListView" && c.Visible)
                     Theme.FitLastCol(c)                ; scrollbar size is final once shown
             }
-            if (i = 1 || i = Dashboard.LogPage)
+            if (i = Dashboard.LogPage)
                 this._FlushLog()
             if (i = 1)
                 this._CountUp()
@@ -2248,10 +2248,7 @@ class Dashboard {
     }
 
     _FlushLog() {
-        if (this._active = 1) {
-            this._recent.Value := this._logBuf.Tail(40)
-            Dashboard._ScrollEnd(this._recent)
-        } else if (this._active = Dashboard.LogPage) {
+        if (this._active = Dashboard.LogPage) {
             this._logEdit.Value := this._logBuf.Text()
             Dashboard._ScrollEnd(this._logEdit)
             Theme.SetText(this._logCount, I18n.F("{1} / {2} lines", this._logBuf.Count(), 200))
@@ -2417,8 +2414,6 @@ class Dashboard {
             this._SetHidden(this._updLater, true)
             this._SetHidden(this._updBack, true)
         }
-        this._Panel(616, 276 + dy, 396, 340 - dy, "Recent activity")
-        this._recent := Theme.Edit(g, 632, 308 + dy, 364, 292 - dy, "", "Multi ReadOnly -WantReturn VScroll")
     }
 
     ; "Update available: vX.Y.Z - Install / Later" notice on Home (version "" = hide it).

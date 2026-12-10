@@ -262,8 +262,13 @@ class Input {
     static _quick := false
     static _settled := ""
 
+    ; () -> nothing: called on every click and key (App's task watchdog)
+    static OnAct := ""
+
     static Click(x, y, io := "") {
         io := Input._Backend(io)
+        if IsObject(Input.OnAct)
+            try Input.OnAct.Call()
         ChatGuard.ClearFor(io, "", [x, y])       ; the chat over it (below 1440p): hidden first
         io.MoveTo(x, y)
         io.Wait(Input.ClickSettleMs)
@@ -328,6 +333,8 @@ class Input {
     static Key(k, holdMs := 50, io := "") {
         Input._CheckKey(k, "Input.Key")
         io := Input._Backend(io)
+        if IsObject(Input.OnAct)
+            try Input.OnAct.Call()
         try {
             Input._Press(k, io)
             if (holdMs > 0)
@@ -1144,6 +1151,10 @@ class Input {
     static TitlePlayBox := {x: 200, y: 1290, w: 320, h: 90}
     static TitlePlayRe := "i)^\W*pl[ao0]y\W*$"
     static TitleLogsBox := {x: 50, y: 1150, w: 500, h: 90}
+    ; Real 1440x1080 join frame (2026-12-09 08:37): the usual crop returned
+    ; no Play and clipped Changelogs. Closer boxes keep both labels readable.
+    static TitlePlayFourThree := {x: 235, y: 1300, w: 232, h: 72}
+    static TitleLogsFourThree := {x: 80, y: 1180, w: 296, h: 82}
     ; "Changelogs" in the game font: "Rhonaelogs" live 2026-11-12 (after
     ; the update), "Rhonaeloqg" earlier; below 1440p ".hnnaeloqs",
     ; "- nnnelons", "Chonqeloqs" (tests\screens resampled): an h or n, a
@@ -1170,8 +1181,10 @@ class Input {
         if (!IsObject(ocr) && !HasMethod(io, "Ocr"))
             return false
         scales := Screen.Native() ? [Input.TitleScale] : Input.TitleScalesOff
-        return Input._ReadsAny(io, Input.TitlePlayBox, ocr, scales, Input.TitlePlayRe)
-            && Input._ReadsAny(io, Input.TitleLogsBox, ocr, scales, Input.TitleLogsRe)
+        play := Screen.IsFourThree() ? Input.TitlePlayFourThree : Input.TitlePlayBox
+        logs := Screen.IsFourThree() ? Input.TitleLogsFourThree : Input.TitleLogsBox
+        return Input._ReadsAny(io, play, ocr, scales, Input.TitlePlayRe)
+            && Input._ReadsAny(io, logs, ocr, scales, Input.TitleLogsRe)
     }
 
     ; box read at each scale in turn until one matches re -> true

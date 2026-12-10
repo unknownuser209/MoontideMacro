@@ -622,14 +622,14 @@ UiDashPos(c) {
 ; Spec 2026-11-18 section 6: the hubs, their icons and their pages in order;
 ; every page in exactly one hub.
 Test_Hubs_EveryPageOnce() {
-    want := [["Home", "home", "Run,Stats,Log"]
+    want := [["Home", "home", "Run,Stats"]
         , ["Farming", "bolt", "Fishing,Craft,Merchants,Limbo"]
         , ["Quests & events", "star", "Quests,Obby & Memory,Biome items"]
         , ["Biomes & Potions", "moon", "Biomes & Potions,Potions"]
         , ["Discord & Clips", "bell", "Webhooks,Clips,Summary"]
         , ["Plugins", "puzzle", "Plugins,Plugin settings,Plugin page"]
         , ["Settings", "gear", "Settings,Look,Schedule,Profiles"]
-        , ["Help", "info", "Check,Calibrate,Tools,Dev tools,Credits"]]
+        , ["Help", "info", "Check,Calibrate,Tools,Dev tools,Credits,Log"]]
     AssertEq(Dashboard.Hubs.Length, want.Length, "eight hubs")
     for i, w in want {
         h := Dashboard.Hubs[i]
@@ -908,7 +908,7 @@ Test_Hubs_SelectHubAndTab() {
         AssertEq(d.ActiveHub, 5, "Clips -> Discord & Clips hub")
         AssertTrue(d.Ctrl("Medal.clipHotkey").Visible, "Clips controls shown")
         d.SelectPage(Dashboard.LogPage)
-        AssertEq(d.ActiveHub, 1, "Log is on Home")
+        AssertEq(d.ActiveHub, 8, "Log is on Help")
     } finally {
         UiDashClose(d)
         try DirDelete(dir, true)

@@ -178,3 +178,18 @@ Test_FishObbyFix_HaltDuringBlessingCheckSendsNoClick() {
     AssertEq(QmCountMoves(o.io, "move 500,500"), 2, "preempt: expanded, then collapsed again")
     AssertTrue(!o.s.State().expanded, "preempt: left collapsed")
 }
+
+; Live 2026-12-09 06:06: the 10-minute cauldron timer preempted the obby
+; while it looked for the blessing, and the log said "the blessing did not
+; show" with a screenshot, though nothing was missed (5 of 26 that day). A
+; preempt is not a miss: no shot, no "did not show".
+Test_FishObbyFix_PreemptDuringBlessingIsNoMiss() {
+    o := QmObbyTask("Glock")
+    ctx := SchedCtx()
+    done := false
+    o.io.DefineProp("Shot", {Call: (self) => "shot.png"})
+    o.io.DefineProp("ClickHere", {Call: (self) => (self.log.Push("click"), (!done && self.log.Length >= 2 && self.log[self.log.Length - 1] = "move 500,500") ? (done := true, ctx.RequestPreempt()) : 0)})
+    o.t.Run(ctx)
+    AssertTrue(done, "preempted on the buff_expand click")
+    AssertTrue(!QmObbyLogHas(o.logs, "blessing did not show"), "no blessing miss logged")
+}

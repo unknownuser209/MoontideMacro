@@ -29,10 +29,24 @@ Test_SkillAura_NoBarOnOtherFrames() {
     AssertTrue(n > 50, "frames checked: " n)
     ; each of these shows a skill bar (checked by eye): Tree House, and Eden's
     ; from the Halloween hunts (inventory / raid / shop frames were shot mid-hunt)
+    ; (nodeath_hell_b and nodeath_voidrush_rainy_clip show one too, but under a
+    ; "Potion Auto Added" message: not read while the message is up, 2026-12-09)
     AssertEq(hits, "fish_status_anyminute_eden.jpg fish_status_ready_eden.jpg fish_status_waiting_eden.jpg "
         . "inventory_open_day.jpg inventory_open_rainy.jpg inventory_open_sand.jpg nodeath_barrage_snowy_clip.jpg "
-        . "nodeath_graveyard_prompt.jpg nodeath_hell.jpg nodeath_hell_b.jpg nodeath_voidrush_rainy_clip.jpg "
+        . "nodeath_graveyard_prompt.jpg nodeath_hell.jpg "
         . "raid_open_night.jpg skill_aura_treehouse_fish.jpg skill_aura_treehouse_sell.jpg ugc_shop_windy.jpg ", "frames with a skill bar")
+}
+
+; The "Potion Auto Added" message (live 2026-12-09, the owner's run and a
+; tester's 1440x1080 log): it sits where the skill bar does and reads as 4
+; rows ("Potion Auto Added / Your Lucky Potion ... automatically added to
+; Heavenly Potion"), so every tidy said Sailor "has skills on R / F / T / E
+; / Q" (13 times one night). It is not a skill bar.
+Test_SkillAura_PotionToastIsNoBar() {
+    o := QmObbyTask("Sailor")
+    o.t._env.ocrFn := SkFrameOcr(A_ScriptDir "\screens\potion_auto_added_toast.jpg")
+    AssertEq(o.t.SkillBarUp(), false, "the potion message")
+    AssertEq(ObbyTask.SkillRows("Potion Auto Added`nVourl Lucky patio ( )`nn automatically added to He`navenlv Pati"), 0, "read as no rows")
 }
 
 ; the storage fake with the skill bar shown while Tree House is on

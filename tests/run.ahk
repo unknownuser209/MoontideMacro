@@ -139,3 +139,4 @@ Out(line) {
 #Include test_skillaura.ahk
 #Include test_rolledaura.ahk
 #Include test_lag.ahk
+#Include test_watchdog.ahk
