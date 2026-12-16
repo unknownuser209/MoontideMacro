@@ -51,8 +51,8 @@
 ;   - rareActive blocks merchant, craft and quests (not potions/recovery/sell).
 ;   - startSell blocks craft only (the Fisher buy happens inside the start
 ;     sell). Quests and biome items run first, then sell + buy + fishing.
-;   - inLimbo: only limbo and recovery run (Sched.InLimboOk).
-;   - limboMode (Limbo.enabled): only limbo, potions, recovery (LimboModeOk).
+;   - inLimbo: only limbo, recovery and biome items run (Sched.InLimboOk).
+;   - limboMode (Limbo.enabled): only limbo, potions, recovery, biome items (LimboModeOk).
 ;     Off while the crack is on hold (limboHeld, set by App from
 ;     LimboTask.Held): fishing and the island tasks run until the next try.
 ;   - quests are also gated by questIntervalMs since lastRun["quests"]
@@ -97,13 +97,17 @@ class Sched {
     }
     ; The only tasks that run while state.inLimbo (buffs, the island and its
     ; NPCs are out of reach there; LimboTask leaves for a rare biome).
-    static InLimboOk := Map("limbo", true, "recovery", true)
+    ; Biome items too: THE LIMBO is in the same server and they are used from
+    ; the inventory, so they still change the biome (a tester 2026-12-10:
+    ; never used with Limbo on). They preempt the Eden wait, which resumes
+    ; where the player stands.
+    static InLimboOk := Map("limbo", true, "recovery", true, "biomeitems", true)
     ; With Limbo on (state.limboMode) also on Sol's Island: the rare-biome
-    ; potions still run; fishing, selling, crafting, quests, merchants and
-    ; biome items do not.
+    ; potions and biome items still run; fishing, selling, crafting, quests
+    ; and merchants do not.
     ; "autocal" (InvFindTask: one look at the inventory when a step of it is
     ; missing) too: the crack is used from the inventory.
-    static LimboModeOk := Map("limbo", true, "recovery", true, "potions", true, "autocal", true)
+    static LimboModeOk := Map("limbo", true, "recovery", true, "potions", true, "autocal", true, "biomeitems", true)
 }
 
 class SchedState {

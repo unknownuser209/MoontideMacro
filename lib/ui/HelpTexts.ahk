@@ -30,7 +30,7 @@ class HelpTexts {
         add("General.fishingFailsafeSec", "If a cast takes longer than this, the macro gives up on it and casts again.")
         add("General.pathingFailsafeSec", "If a walk takes longer than this, the macro respawns and tries again.")
         ; the Portable Crack, not the Portable Device: users mix them up (2026-11-20)
-        add("Limbo.enabled", "Uses the Portable Crack (not the Portable Device) and waits in Limbo for Eden. Every other task pauses, and so do anti ghost and the stuck reset; if the crack cannot be used, they run until the next try.")
+        add("Limbo.enabled", "Uses the Portable Crack (not the Portable Device) and waits in Limbo for Eden. All tasks but biome items pause, as do anti ghost and the stuck reset; if the crack cannot be used, they run until the next try.")
         ; crafting
         add("Craft.enabled", "Buys the potions listed on this page at the Fisher shop (Captain Flarg), only after a Potion Crafted notification: one buy per notification. Stella's cauldron step has its own switch and runs without this one.")
         add("Craft.cauldron", "Visits Stella's cauldron, with or without the Fish shop: it finds your recipe and presses Open Recipe, Add All and Craft. Needs the cauldron walk recorded (Help > Routes).")

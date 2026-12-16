@@ -122,6 +122,7 @@ class ObbyTask {
     static Sailor := "Sailor"
     static AuraIds := ["aura_open", "aura_search", "aura_equip", "aura_close"]
     static MenuMs := 500           ; after opening the storage / typing the search
+    static OpenRetryMs := 1000     ; a storage that did not open after its button: waited, then clicked once more
     static SelectMs := 350         ; after clicking the tile / the button
     static ExpandMs := 300         ; after clicking buff_expand
     static ButtonWaitMs := 8000    ; buff_expand hidden (respawn fade after a fall): waited for
@@ -183,6 +184,13 @@ class ObbyTask {
     ; in a row, cleared only by a fresh client (what the box held: unknown)
     static SearchBox := {dx: -86, dy: -20, w: 300, h: 40}
     static SearchScale := 3
+    ; The box's "Search" text (empty box) around aura_search: a tester
+    ; (2026-12-10, 1920x1080) had aura_search left of the box, so the click
+    ; missed it. Read this wide band; when the text is more than SearchOffPx
+    ; away, the click goes there (2560x1440 units).
+    static SearchFind := {dx: -500, dy: -40, w: 1000, h: 80}
+    static SearchRe := "i)s[e3][a4o]r[c<(]h"
+    static SearchOffPx := 40
     static ShotGapMs := 30 * 60000  ; a failure's screenshot at most this often (per kind)
     static CloseTries := 3         ; clicks on the storage's X before giving up
     static TitleWaitMs := 3000     ; panel up, title unread: re-read this long (a banner passes)
@@ -195,6 +203,14 @@ class ObbyTask {
     static TileInk := 12
 
     name := "obby"
+    ; An obby run holds the other island tasks until it ends (App._Monitor
+    ; asks Holds before a preempt). Live 1920x1080 2026-12-11 05:16: the
+    ; craft timer cut in between a missed run and its retry, so the
+    ; blessing was not claimed (10 such cuts in the log). Recovery and the
+    ; rare-biome potions still interrupt it.
+    static NoHold := Map("recovery", true, "potions", true)
+    static HoldsName(name) => !ObbyTask.NoHold.Has(String(name))
+    Holds(nxt) => IsObject(nxt) && HasProp(nxt, "name") && ObbyTask.HoldsName(nxt.name)
     priority := 5
     _titleSeen := false          ; the storage's title read and nothing closed it since (_Open, _ShutStorage)
     wear := ObbyTask.Sailor      ; the aura PutOnSailor puts on (always Sailor in the macro; tests swap others)
@@ -217,6 +233,12 @@ class ObbyTask {
         this._respawnAfter := TaskEnv.Dep(deps, "respawnAfter", true)
         this._LoadHints()
         this._env := TaskEnv(deps)
+        ; finds text on screen (Ocr.FindText); tests that give their own ocr
+        ; and no find get none (no real screen reads)
+        this._findFn := TaskEnv.Dep(deps, "find", "")
+        if (!IsObject(this._findFn) && !IsObject(TaskEnv.Dep(deps, "ocr", "")))
+            this._findFn := (x, y, w, h, re, scale := 1) => Ocr.FindText(x, y, w, h, re, scale)
+        this._searchTold := false
         this._auraFn := TaskEnv.Dep(deps, "aura", "")
         if !IsObject(this._auraFn)
             this._auraFn := () => {known: false, name: ""}
@@ -1636,10 +1658,30 @@ class ObbyTask {
         return 1
     }
 
+    ; Where to click the search box: aura_search, or the box's "Search"
+    ; text when it reads more than SearchOffPx away (logged once).
+    _SearchSpot(c) {
+        p := c.aura_search
+        if !IsObject(this._findFn)
+            return p
+        b := ObbyTask.SearchFind, hit := ""
+        try hit := this._findFn.Call(p.x + b.dx, p.y + b.dy, b.w, b.h, ObbyTask.SearchRe, 2)
+        if !(IsObject(hit) && HasProp(hit, "x") && HasProp(hit, "y"))
+            return p
+        if (Abs(hit.x - p.x) <= ObbyTask.SearchOffPx && Abs(hit.y - p.y) <= ObbyTask.SearchOffPx)
+            return p
+        if !this._searchTold {
+            this._searchTold := true
+            this._env.Log("obby: aura_search is " Abs(hit.x - p.x) " px " (hit.x < p.x ? "right" : "left") " of the search box's text: clicked the text (recalibrate aura_search)")
+        }
+        return {x: hit.x, y: hit.y}
+    }
+
     _TypeSearch(c, text, ctx) {
         env := this._env, io := env.io
         this._searchRead := ""
-        if !this._Click(c.aura_search, ctx, c)
+        spot := this._SearchSpot(c)
+        if !this._Click(spot, ctx, c)
             return -1
         Input.ClearText(io)
         Input.TypeText(text, io)
@@ -1658,7 +1700,7 @@ class ObbyTask {
         if ObbyTask.SearchHolds(rd, text)
             return 1
         env.Log("obby: no result and the search box reads '" SubStr(Trim(RegExReplace(rd, "\s+", " ")), 1, 30) "', not '" text "': cleared again and typed once more")
-        if !this._Click(c.aura_search, ctx, c)
+        if !this._Click(spot, ctx, c)
             return -1
         Input.Key("Home", 30, io)
         Loop Input.ClearKeys
@@ -1684,6 +1726,32 @@ class ObbyTask {
 
     ; The title, re-read for TitleWaitMs while the panel shows (a biome
     ; banner over the title passes). -> true when it read
+    ; live 1280x720 2026-12-11 02:26: the obby began 1 s after the craft's
+    ; respawn and the click on the storage's button did nothing (the saved
+    ; screen: no storage; the obby was skipped). A late window gets
+    ; OpenRetryMs, then the button is clicked once more.
+    ; -> 1 open, 0 not open, -1 stopped
+    _OpenRetry(c, clicked, ctx) {
+        env := this._env
+        if this._OpenWait(c)
+            return 1
+        ; not clicked (left open), or its title read once in this swap: open
+        ; under a cover (a banner, live 2026-12-08 01:26), another click
+        ; would shut it
+        if (!clicked || this._titleSeen)
+            return 0
+        if !env.Wait(ObbyTask.OpenRetryMs, ctx)
+            return -1
+        if !(this._Open(c) || this._Panel(c)) {
+            env.Log("obby: the Aura Storage did not open after its button: clicking it once more")
+            if !this._Click(c.aura_open, ctx)
+                return -1
+            if !env.Wait(ObbyTask.MenuMs, ctx)
+                return -1
+        }
+        return this._OpenWait(c) ? 1 : 0
+    }
+
     _OpenWait(c) {
         if this._Open(c)
             return true
@@ -1758,7 +1826,9 @@ class ObbyTask {
                 return -1
         }
         this._opened := true
-        if !this._OpenWait(c) {
+        if ((ok := this._OpenRetry(c, clickedOpen, ctx)) < 0)
+            return -1
+        if !ok {
             if clickedOpen                      ; Test my calibration reads it (lib\CalHealth.ahk)
                 CalHealth.Fail("aura_open", "the Aura Storage did not open after a click on it (its title did not read over aura_search)", c.aura_open)
             ; covered by the Aura Collections screen? (_SetAura looks once more)
@@ -1948,7 +2018,9 @@ class ObbyTask {
                 return -1
         }
         this._opened := true
-        if !this._OpenWait(c) {
+        if ((ok := this._OpenRetry(c, clickedOpen, ctx)) < 0)
+            return -1
+        if !ok {
             if clickedOpen                      ; Test my calibration reads it (lib\CalHealth.ahk)
                 CalHealth.Fail("aura_open", "the Aura Storage did not open after a click on it (its title did not read over aura_search)", c.aura_open)
             this._empty := true
@@ -2240,7 +2312,11 @@ class ObbyTask {
         if (RegExMatch(t, "i)n\s*equ") || GameText.Has(t, "nequ"))
             return "on"
         ; 'Equin' (the p read as n, live 2026-11-24 13:27)
-        return (GameText.Has(t, "equip") || RegExMatch(t, "i)\bequi[pn]\b")) ? "off" : ""
+        if (GameText.Has(t, "equip") || RegExMatch(t, "i)\bequi[pn]\b"))
+            return "off"
+        ; 'I quip' (the E lost, live 1280x960 2026-12-11 19:29): a lone
+        ; "quip" with nothing but a stray letter before it, never after Un
+        return RegExMatch(Trim(t), "i)^([a-z|1]\s*)?quip$") && !RegExMatch(t, "i)u\s*n") ? "off" : ""
     }
 
     ; After the run: the previous aura back (or Sailor off when there was none).
@@ -2351,15 +2427,29 @@ class ObbyTask {
 
     _BuffExpandPoint(expand) {
         env := this._env
-        if !Screen.IsFourThree() || !HasMethod(env.io, "GrabScreen")
-            return (env.pixelFn)(expand.x, expand.y, expand.color, ObbyTask.PixelTol) ? expand : ""
+        if !Screen.IsFourThree() || !HasMethod(env.io, "GrabScreen") {
+            if (env.pixelFn)(expand.x, expand.y, expand.color, ObbyTask.PixelTol)
+                return expand
+            ; Live 1920x1080 (2026-12-10 17:21): the scaled preset point was
+            ; on the dark square ~9 px right of the plus. Off 2560x1440, a
+            ; miss looks for the plus's cross around the point.
+            if (Screen.IsIdentity() || !HasMethod(env.io, "GrabScreen"))
+                return ""
+            c := Screen.Pt(expand.x, expand.y)
+            return this._FindCross(c.x, c.y, Screen.s)
+        }
 
         ; Live 1440x1080 (2026-12-09): the plus was at 1008,1048, before the
         ; row of height-scaled icons at bottom right. The stretched preset
         ; landed inside a buff icon. Look for the cross near the row's start.
         k := Screen.sy
-        x := Screen.cx + Screen.cw - Round(576 * k)
-        y := Screen.cy + Screen.ch - Round(43 * k)
+        return this._FindCross(Screen.cx + Screen.cw - Round(576 * k), Screen.cy + Screen.ch - Round(43 * k), k)
+    }
+
+    ; The buff list's white "+" (arms of 5.5 px at 2560x1440, times k)
+    ; within 42 x 12 px (times k) of screen x, y -> its design point or "".
+    _FindCross(x, y, k) {
+        env := this._env
         arm := Max(2, Floor(5.5 * k)), dx := Round(42 * k), dy := Round(12 * k)
         x0 := x - dx, y0 := y - dy, w := 2 * dx + 1, h := 2 * dy + 1
         px := env.io.GrabScreen(x0, y0, w, h)
@@ -2429,6 +2519,7 @@ class ObbyTask {
         ; (live 19:38: one read saw the button as the screen faded, the next
         ; was black. A fall starts first (SettleMs), then the SAME reading
         ; twice in a row decides.)
+        env.io.MoveTo(ObbyTask.HoverOff[1], ObbyTask.HoverOff[2])     ; off the bar (_Collapse)
         if !env.Wait(ObbyTask.SettleMs, ctx)
             return -1
         waited := 0, state := "", last := "", button := ""
@@ -2453,6 +2544,12 @@ class ObbyTask {
             CalHealth.Fail("buff_expand", "it did not show its recorded colour (the buff list button)", expand)
             this._why := "the buff list button (buff_expand) does not show its calibrated colour: not clicked (recalibrate it if this repeats)"
             env.Log("obby: " this._why)
+            ; why (live 1366x768 2026-12-11: the shot showed the open list's
+            ; minus, the check found neither): the bar row's size this read
+            try {
+                g := this._BarRow(expand.y - 14, 24)
+                env.Log("obby: buff list check: last reads '" last "', bar row " (g = "" ? "not grabbed" : g.Length " px") " at " Screen.cw "x" Screen.ch " mode " Screen.Mode)
+            }
             ; what was on screen, for the next look at why (61 of 61 failed, 2026-11-17)
             shot := HasMethod(env.io, "Shot") ? env.io.Shot() : ""
             if (shot != "")
@@ -2494,6 +2591,21 @@ class ObbyTask {
             if (shot != "")
                 env.Log("obby: screen when the blessing did not show saved to " shot)
         }
+        this._Collapse(ctx, expand, seen)
+        return seen ? 1 : 0
+    }
+
+    ; Collapses the open buff list again: by its "-" (left of the open
+    ; list), else by buff_expand. The mouse goes off the bar first and the
+    ; list gets HoverOffMs: live 1366x768 2026-12-11 01:43 and 03:11 the
+    ; mouse was still where buff_expand was clicked, the "-" did not read and
+    ; the list was left open (its saved screen, without the mouse, had it).
+    static HoverOff := [1280, 250]
+    static HoverOffMs := 300
+    _Collapse(ctx, expand, seen) {
+        env := this._env
+        env.io.MoveTo(ObbyTask.HoverOff[1], ObbyTask.HoverOff[2])
+        env.Wait(ObbyTask.HoverOffMs, ctx)
         m := this._BarMinus(expand)
         if (env.Unsafe("obby") = "" && IsObject(m)) {
             env.Click(m)                           ; collapsed again by its "-" (moved left of the open list)
@@ -2505,6 +2617,5 @@ class ObbyTask {
             env.BuyPrompt("obby")
         } else
             env.Log("obby: buff_expand does not show: the buff list is not collapsed (no blind click)")
-        return seen ? 1 : 0
     }
 }

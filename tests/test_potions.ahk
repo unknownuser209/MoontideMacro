@@ -2171,3 +2171,40 @@ Test_Pt_QuestKeepsExactNumber() {
     } finally
         r.Done()
 }
+
+; The owner (2026-12-10): add the Miracle Rose Potion to the potion list. An
+; updater keeps the player's potions.json, so a default potion missing from
+; it is added (locked, no description) when the file is read.
+Test_Pt_MiracleRoseIsListed() {
+    found := 0
+    for p in Config._DefPotions()["potions"]
+        if (p["id"] = "Miracle Rose")
+            found := p
+    AssertTrue(IsObject(found), "Miracle Rose Potion is a default potion")
+    AssertEq(found["locked"], 1, "locked like the other added potions")
+    old := Map("potions", [Map("id", "Lucky Potion", "name", "Lucky Potion", "desc", "x", "locked", 0, "perBiome", 1, "perDay", 3, "perRun", 3)])
+    Config._AddMissingPotions(old)
+    ids := Map()
+    for p in old["potions"]
+        ids[p["id"]] := p
+    AssertTrue(ids.Has("Miracle Rose"), "added to an older potions.json")
+    AssertEq(ids["Lucky Potion"]["desc"], "x", "the player's own entries are kept")
+    AssertEq(old["potions"].Length, Config._DefPotions()["potions"].Length, "every default once")
+    Config._AddMissingPotions(old)
+    AssertEq(old["potions"].Length, Config._DefPotions()["potions"].Length, "no duplicates on a second read")
+    shipped := Json.Parse(FileRead(RegExReplace(A_LineFile, "\\tests\\[^\\]+$", "") "\data\potions.json", "UTF-8"))["potions"]
+    last := ""
+    for p in shipped
+        if (p["id"] = "Miracle Rose")
+            last := p
+    AssertTrue(IsObject(last), "in the shipped data\potions.json")
+    ; its in-game tile is "Miracle Rose" (no "Potion"); its description box
+    ; reads "The blue rose. Its meaning: [Miracle] and [Overcoming the
+    ; Impossible]" (Sol's RNG wiki, 2026-12-15): filled in, so unlocking it
+    ; on the Potions page is all a player does to have it popped
+    AssertEq(found["name"], "Miracle Rose", "the in-game name")
+    AssertEq(found["desc"], "Overcoming the Impossible", "its description check")
+    blank := Map("potions", [Map("id", "Miracle Rose", "name", "Miracle Rose", "desc", "", "locked", 1, "perBiome", 1, "perDay", 3, "perRun", 3)])
+    Config._FillPotionDescriptions(blank)
+    AssertEq(blank["potions"][1]["desc"], "Overcoming the Impossible", "filled into a file without it")
+}

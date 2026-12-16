@@ -38,6 +38,7 @@
     { "id": "Potion of the Dune", "name": "Potion of the Dune", "desc": "", "locked": true, "perBiome": 1, "perDay": 3, "perRun": 3 },
     { "id": "Red Moon Potion I", "name": "Red Moon Potion I", "desc": "", "locked": true, "perBiome": 1, "perDay": 3, "perRun": 3 },
     { "id": "Red Moon Potion II", "name": "Red Moon Potion II", "desc": "", "locked": true, "perBiome": 1, "perDay": 3, "perRun": 3 },
-    { "id": "Void Heart", "name": "Void Heart", "desc": "", "locked": true, "perBiome": 1, "perDay": 3, "perRun": 3 }
+    { "id": "Void Heart", "name": "Void Heart", "desc": "", "locked": true, "perBiome": 1, "perDay": 3, "perRun": 3 },
+    { "id": "Miracle Rose", "name": "Miracle Rose", "desc": "Overcoming the Impossible", "locked": true, "perBiome": 1, "perDay": 3, "perRun": 3 }
   ]
 }

@@ -338,6 +338,11 @@ Test_DailyQuests_RerollWords() {
     AssertTrue(DailyQuestsTask.Wanted("Roll 100 times", []), "no words: everything kept")
     AssertTrue(DailyQuestsTask.Same("Ploy sol's RNG for ao`nminutes", "Ploy Sol's RNG for 30 minutes"), "panel wraps and misreads digits")
     AssertTrue(!DailyQuestsTask.Same("Collect 10 Lucky Potions", "Roll 100 times"), "another quest")
+    ; live 1920x1080 2026-12-11 04:19: the row read only its tail 'n times'
+    ; while the panel read 'Roll 100 times' right: left alone
+    AssertTrue(DailyQuestsTask.Same("Roll 100 times", "n times"), "row read only its tail")
+    AssertTrue(!DailyQuestsTask.Same("Collect 10 Lucky Potions", "n times"), "a tail of another quest")
+    AssertTrue(!DailyQuestsTask.Same("Roll 100 times", "n es"), "a tail too short to tell")
 }
 
 Test_DailyQuests_RealFrames() {

@@ -1103,3 +1103,23 @@ Test_App_FastTicksSayNothing() {
     for line in t.ui.logs
         AssertTrue(!InStr(line, "tick: slow"), "3 slow ticks in 2 min: no line")
 }
+
+; The macro's log (2026-12-11): 21 sells were interrupted for obby, craft,
+; quests, biome items or memory match, most of them at the Fisher after the
+; walk there, and walked again later. A sell holds those until it ends;
+; recovery and the rare-biome potions still interrupt it.
+Test_App_SellHoldsTheIslandTasks() {
+    for name in ["obby", "craft", "quests", "biomeitems", "memorymatch", "dailyquests", "merchant"]
+        AssertTrue(SellTask.HoldsName(name), "sell holds " name)
+    for name in ["recovery", "potions"]
+        AssertTrue(!SellTask.HoldsName(name), name " still interrupts a sell")
+}
+
+; Live 2026-12-11 05:16: craft cut an obby between its missed run and the
+; retry. An obby holds the island tasks; recovery and potions still cut in.
+Test_App_ObbyHoldsTheIslandTasks() {
+    for name in ["craft", "quests", "biomeitems", "memorymatch", "sell"]
+        AssertTrue(ObbyTask.HoldsName(name), "obby holds " name)
+    for name in ["recovery", "potions"]
+        AssertTrue(!ObbyTask.HoldsName(name), name " still interrupts an obby")
+}

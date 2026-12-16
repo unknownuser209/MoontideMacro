@@ -377,6 +377,7 @@ class CraftTask {
         this._lastRunAt := ""        ; env.Now() when the last Run started or BuyHere bought
         this._confirmed := 0         ; Confirm clicks in the current buy (a cut-short buy with one is not retried)
         this._toldNoNotify := false  ; "no notify_rect: nothing is bought" logged
+        this._throughBy := ""        ; what counted as through the portal (logged)
         this._portalAt := ""         ; the cauldron route's "portalAt" (steps up to the portal), "" = PortalRoute
         this._bannerRead := ""       ; the last non-empty read of the Sanctuary banner's box (_WaitTeleport)
         this._ws := ""               ; Stella's Workshop as found on screen this run (_Workshop)
@@ -904,16 +905,21 @@ class CraftTask {
             if this._Dark() {
                 dark := true
             } else if dark {
+                this._throughBy := "the black frame"
                 return 1                            ; through the black frame
             } else if (Mod(A_Index, 4) = 1) {
                 t := String((env.ocrFn)(b.x, b.y, b.w, b.h))
                 if (Trim(t) != "")
                     this._bannerRead := SubStr(Trim(RegExReplace(t, "\s+", " ")), 1, 40)
-                if RegExMatch(t, CraftTask.BannerRe)
+                if RegExMatch(t, CraftTask.BannerRe) {
+                    this._throughBy := "the banner read '" this._bannerRead "'"
                     return 1
+                }
             }
-            if (waited >= waitMs)
+            if (waited >= waitMs) {
+                this._throughBy := "the black frame, still black at the end"
                 return dark ? 1 : 0
+            }
             if !env.Wait(CraftTask.TeleportPollMs, ctx)
                 return -1
             waited += CraftTask.TeleportPollMs
@@ -955,8 +961,9 @@ class CraftTask {
             if (t < 0)
                 return false
             if t {
-                if (A_Index > 1)
-                    env.Log("craft: through the portal on walk " A_Index)
+                ; live 1366x768 2026-12-11 17:33: taken as through while the
+                ; player stood at the portal (Stella never seen): what counted
+                env.Log("craft: through the portal (" this._throughBy ", walk " A_Index ")")
                 if !env.Wait(300, ctx)
                     return false
                 return Input.PlayRoute(split.inside, ctx, io)

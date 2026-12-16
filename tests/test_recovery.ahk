@@ -98,6 +98,8 @@ class RcRig {
         this.paused := 0
         this.updateUntil := 0       ; a Roblox launcher process runs until this fake time
         this.updateName := "RobloxPlayerInstaller.exe"
+        this.client := "ok"         ; Roblox.ClientOk() of the new window ("notfs": windowed)
+        this.f11Works := true       ; an F11 makes it fullscreen
         this.state := SchedState()
         rig := this
         this.task := RecoveryTask({
@@ -111,6 +113,7 @@ class RcRig {
             active: () => rig.focus,
             focus: () => (rig.focusCalls++, rig.canFocus),
             ocr: (x, y, w, h, scale := 1) => (rig.ocrCalls++, IsObject(rig.ocrFn) ? rig.ocrFn.Call(x, y) : rig.screen),
+            client: () => (rig.f11Works && rig.io.Count("d:F11") = 1) ? "ok" : rig.client,
             procs: (name) => (name = rig.updateName && rig.clock.t < rig.updateUntil),
             close: () => (rig.closes++, rig.win := false, true),
             run: (target) => (rig.runs.Push(target), rig.windowAt := rig.clock.t + rig.openMs, rig.win := true)
@@ -796,4 +799,35 @@ Test_Recovery_ManualJoinClearsPendingMouseUnlock() {
     AssertTrue(!rig.task.Unlocking(), "the new session has no pending unlock")
     AssertTrue(!rig.task.CanRun(rig.state), "the healthy client is left alone")
     AssertEq(rig.closes, 0, "nothing closes Roblox")
+}
+
+; A tester (2026-12-14): Roblox came back from a rejoin as a window, Windowed
+; was No, and the macro paused for fullscreen while nobody was home. After
+; its own rejoin the macro puts Roblox back to fullscreen with one F11.
+Test_Recovery_Rejoin_BackToFullscreen() {
+    rig := RcRig()
+    rig.win := false, rig.client := "notfs"
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "rejoined")
+    AssertEq(rig.io.Count("d:F11"), 1, "F11 once")
+    AssertTrue(InStr(rig.AllText(), "fullscreen again"), "logged")
+    AssertTrue(rig.focusCalls >= 1, "Roblox focused first")
+}
+
+Test_Recovery_Rejoin_NoF11WhenNotNeeded() {
+    rig := RcRig()
+    rig.win := false
+    rig.task.Run(rig.Ctx())
+    AssertEq(rig.io.Count("d:F11"), 0, "already fullscreen: no F11 (it would leave fullscreen)")
+    rig2 := RcRig(, Map("General.windowed", 1))
+    rig2.win := false, rig2.client := "notfs"
+    rig2.task.Run(rig2.Ctx())
+    AssertEq(rig2.io.Count("d:F11"), 0, "Windowed on: a window is fine")
+}
+
+Test_Recovery_Rejoin_F11DidNotHelpIsTriedOnce() {
+    rig := RcRig()
+    rig.win := false, rig.client := "notfs", rig.f11Works := false
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "the rejoin still goes on")
+    AssertEq(rig.io.Count("d:F11"), 1, "F11 once only (a second would toggle back)")
+    AssertTrue(InStr(rig.AllText(), "still not fullscreen"), "logged")
 }

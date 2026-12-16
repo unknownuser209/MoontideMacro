@@ -37,6 +37,21 @@ Test_Screens_4By3_CatchCardCloseAndResult() {
         AssertEq(FishingTask.CardKindOf(txt, mapped["result"]["failWords"]), "caught", "real Tire catch reads")))
 }
 
+; Live 1366x768 (2026-12-11 00:11): a Fishing Failed card stayed up after 3
+; clicks on its X. The card scales 0.752 there (its X at 816,211; the card
+; 527..839), not the reel panel's 0.726: the click hit the X's bottom edge.
+Test_Screens_1366_FailedCardCloseAndResult() {
+    ScrnAt(0, 0, 1366, 768, () => (
+        fc := FsRead("coords")["fishing"],
+        mapped := FishingTask.MapFishing(fc),
+        close := Screen.Pt(mapped["close"][1], mapped["close"][2]),
+        AssertTrue(Abs(close.x - 816) <= 3 && Abs(close.y - 211) <= 3,
+            "failed card's X; got " close.x "," close.y),
+        r := mapped["result"]["rect"],
+        txt := ScrMappedFileIO("fish_failed_card_1366x768").Ocr(r[1], r[2], r[3], r[4], FishingTask.CardScale),
+        AssertEq(FishingTask.CardKindOf(txt, mapped["result"]["failWords"]), "failed", "the failed card reads")))
+}
+
 Test_Screens_4By3_LiveReelBarIsDetected() {
     d := FsMakeCfg()
     try {
@@ -207,6 +222,35 @@ Test_Screens_4By3_ObbyFindsTheOpenBuffListMinus() {
         off := MatchFileGrab(ScrPath("obby_buff_1440x1080")),
         task := ObbyTask({rect: (x, y, w, h) => ScrGrabDesign(off, x, y, w, h)}),
         AssertTrue(!IsObject(task._BarMinus(expand)), "no minus on the collapsed buff list")))
+}
+
+; Live 1920x1080 (2026-12-10 17:21): the preset's buff_expand landed on
+; the dark square just right of the plus, so the obby did not check the
+; Basic Blessing. A miss looks for the plus around the point.
+Test_Screens_1080_ObbyFindsTheBuffListPlus() {
+    ScrnAt(0, 0, 1920, 1080, () => (
+        frame := MatchFileGrab(ScrPath("obby_buff_1920x1080")),
+        task := ObbyTask({io: {GrabScreen: (self, x, y, w, h) => RsGrab(frame, x, y, w, h, w, h)}
+            , pixel: (x, y, c, tol) => false}),
+        p := task._BuffExpandPoint({x: 1997, y: 1400, color: 0xFFFFFF}),
+        AssertTrue(IsObject(p), "1080 buff list plus found"),
+        click := Screen.Pt(p.x, p.y),
+        AssertTrue(Abs(click.x - 1489) <= 3 && Abs(click.y - 1048) <= 3, "1080 plus; got " click.x "," click.y)))
+}
+
+; Live 1366x768 (2026-12-11 00:51 and 01:03): the buff list was left open
+; and its minus (6 x 2 px at 842,743) was not found, so the obby read "the
+; buff list button does not show" and did not check the blessing.
+Test_Screens_1366_ObbyFindsTheOpenBuffListMinus() {
+    ScrnAt(0, 0, 1366, 768, () => (
+        on := MatchFileGrab(ScrPath("obby_buffs_open_1366x768")),
+        task := ObbyTask({rect: (x, y, w, h) => ScrGrabDesign(on, x, y, w, h)}),
+        p := task._BarMinus({x: 1997, y: 1400, color: 0xFFFFFF}),
+        AssertTrue(IsObject(p), "the open list's minus is found at 1366x768"),
+        click := Screen.Pt(p.x, p.y),
+        AssertTrue(Abs(click.x - 845) <= 3 && Abs(click.y - 743) <= 2, "minus; got " click.x "," click.y),
+        t2 := ObbyTask({io: {GrabScreen: (self, x, y, w, h) => RsGrab(on, x, y, w, h, w, h)}, pixel: (x, y, c, tol) => false}),
+        AssertTrue(!IsObject(t2._BuffExpandPoint({x: 1997, y: 1400, color: 0xFFFFFF})), "no plus on the open list")))
 }
 
 Test_Screens_4By3_ObbyFindsTheShortPlusAt1024() {

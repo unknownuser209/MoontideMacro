@@ -52,6 +52,14 @@ class SellTask {
     name := "sell"
     priority := 6
 
+    ; A sell holds the other island tasks until it ends (App._Monitor asks
+    ; Holds before a preempt). The macro's log (2026-12-11): 21 sells were
+    ; interrupted, most at the Fisher after the walk there, and the next one
+    ; walked again. Recovery and the rare-biome potions still interrupt it.
+    static NoHold := Map("recovery", true, "potions", true)
+    static HoldsName(name) => !SellTask.NoHold.Has(String(name))
+    Holds(nxt) => IsObject(nxt) && HasProp(nxt, "name") && SellTask.HoldsName(nxt.name)
+
     __New(cfg, state, deps := "") {
         this.cfg := cfg
         this.state := state

@@ -237,7 +237,7 @@ Test_Limbo_ModeTurnsTheIslandTasksOff() {
     st := SchedState()
     AssertEq(st.limboMode, false, "SchedState declares limboMode")
     st.limboMode := true
-    for name in ["merchant", "craft", "biomeitems", "quests", "sell"]
+    for name in ["merchant", "craft", "quests", "sell"]
         AssertEq(Scheduler.Next([SchedFakeTask(name, Sched.Priority[name]), SchedFakeTask("limbo", 98)], st, 0).name, "limbo", name " is off with Limbo on")
     AssertEq(Scheduler.Next([SchedFakeTask("fishing", 99)], st, 0), "", "no fishing")
     AssertEq(Scheduler.Next([SchedFakeTask("potions", 1), SchedFakeTask("limbo", 98)], st, 0).name, "potions", "rare-biome potions still run")
@@ -253,6 +253,19 @@ Test_Limbo_ModeTurnsTheIslandTasksOff() {
     t.cfg.Set("Limbo.enabled", 0)
     t.app._Pick(t.app.Now(), "ok")
     AssertEq(t.app.state.limboMode, false, "switched off: island tasks again")
+}
+
+; A tester (2026-12-10): the Strange Controller, Biome Randomizer and Biome
+; Selector were never used with Limbo on. THE LIMBO is in the same server, so
+; the items still change the server's biome from the inventory there (no walk):
+; they run in Limbo mode and in THE LIMBO itself, ahead of the Eden wait.
+Test_Limbo_BiomeItemsStillRun() {
+    st := SchedState()
+    st.limboMode := true
+    AssertEq(Scheduler.Next([SchedFakeTask("biomeitems", Sched.Priority["biomeitems"]), SchedFakeTask("limbo", 98)], st, 0).name, "biomeitems", "Limbo on: biome items run")
+    st.inLimbo := true
+    AssertEq(Scheduler.Next([SchedFakeTask("biomeitems", Sched.Priority["biomeitems"]), SchedFakeTask("limbo", 98)], st, 0).name, "biomeitems", "in THE LIMBO: biome items run")
+    AssertEq(Scheduler.Next([SchedFakeTask("sell", Sched.Priority["sell"]), SchedFakeTask("limbo", 98)], st, 0).name, "limbo", "island tasks still wait")
 }
 
 Test_Limbo_RouteTestTurnsTheCameraFirst() {

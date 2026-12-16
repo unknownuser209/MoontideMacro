@@ -114,6 +114,9 @@ class RecoveryTask {
         this._runFn := TaskEnv.Dep(deps, "run", "")
         if !IsObject(this._runFn)
             this._runFn := (target) => Run(target)
+        this._clientFn := TaskEnv.Dep(deps, "client", "")
+        if !IsObject(this._clientFn)
+            this._clientFn := () => Roblox.ClientOk()
         this._focusFn := TaskEnv.Dep(deps, "focus", "")
         if !IsObject(this._focusFn)
             this._focusFn := () => Roblox.Focus()
@@ -670,6 +673,8 @@ class RecoveryTask {
             if !env.Wait(1000, ctx)
                 return false
         }
+        if !this._Fullscreen(ctx)
+            return false
         if (IsObject(this._state) && HasProp(this._state, "inLimbo"))
             this._state.inLimbo := false        ; a fresh join starts on Sol's Island
         ; the title screen after every join (live 2026-11-09): every reset
@@ -719,5 +724,36 @@ class RecoveryTask {
         if !this._leaving
             env.Report("errors", "Recovery: rejoined", "Roblox window is back, reset to spawn", 0xF2A93B)
         return true
+    }
+
+    ; A tester (2026-12-14): Roblox came back from a rejoin as a window,
+    ; General.windowed was off, and the App paused for fullscreen while
+    ; nobody was home. With windowed off and the new window not usable,
+    ; Roblox is focused and gets ONE F11 (Roblox's own fullscreen toggle: a
+    ; second would leave fullscreen again), then FullscreenWaitMs.
+    ; -> false only when stopped
+    static FullscreenWaitMs := 2000
+    _Fullscreen(ctx) {
+        env := this._env
+        if (this._Cfg2("General.windowed", 0) || (this._clientFn)() != "notfs")
+            return true
+        if !env.Wait(RecoveryTask.FullscreenWaitMs, ctx)
+            return false
+        if !(this._focusFn)() {
+            env.Log("recovery: Roblox came back as a window and could not be focused for fullscreen")
+            return true
+        }
+        Input.Key("F11", Input.TapHoldMs, env.io)
+        if !env.Wait(RecoveryTask.FullscreenWaitMs, ctx)
+            return false
+        env.Log((this._clientFn)() = "notfs" ? "recovery: Roblox came back as a window: F11 pressed, still not fullscreen"
+            : "recovery: Roblox came back as a window: fullscreen again (F11)")
+        return true
+    }
+
+    _Cfg2(path, default) {
+        v := default
+        try v := this._env.cfg.Get(path, default)
+        return v
     }
 }

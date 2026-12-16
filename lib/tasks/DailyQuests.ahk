@@ -388,7 +388,20 @@ class DailyQuestsTask {
         a := QuestMatch.Fold(RegExReplace(StrLower(panel), "[^a-z]")), b := QuestMatch.Fold(RegExReplace(StrLower(name), "[^a-z]"))
         if (a = "" || b = "")
             return false
-        return InStr(a, b) || QuestMatch.Similarity(a, b) >= DailyQuestsTask.MatchMin
+        if (InStr(a, b) || QuestMatch.Similarity(a, b) >= DailyQuestsTask.MatchMin)
+            return true
+        ; The row can read only its tail with a stray first letter (live
+        ; 1920x1080 2026-12-11 04:19: row 'n times', panel 'Roll 100 times'
+        ; read right; the quest was left alone). Drop a first word of 1-2
+        ; letters and take the rest when the panel ends with it (5+ letters).
+        w := StrSplit(Trim(RegExReplace(StrLower(name), "[^a-z ]", " ")), " ")
+        if (w.Length < 2 || StrLen(w[1]) > 2)
+            return false
+        rest := ""
+        Loop w.Length - 1
+            rest .= w[A_Index + 1]
+        rest := QuestMatch.Fold(rest)
+        return StrLen(rest) >= 5 && SubStr(a, -StrLen(rest)) = rest
     }
 
     ; The window scales evenly and is centred ("C"; live 1920x1200 window,

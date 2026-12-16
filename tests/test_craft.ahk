@@ -1470,8 +1470,16 @@ Test_Craft_CauldronWalkWaitsForThePortal() {
     io2 := m2.io
     m2.t._sample := (x, y) => 0x808080
     m2.ocr.map["990,225,580,75"] := "ellO's"
+    lines := []
+    m2.t._env._logFn := (txt) => lines.Push(txt)
     m2.t.Run(SchedCtx())
     AssertEq(io2.Count("down w"), 1, "the banner: one walk")
+    ; live 1366x768 2026-12-11 17:33: taken as through, the player stood at
+    ; the portal (Stella never seen): each walk says what counted
+    said := ""
+    for l in lines
+        said .= InStr(l, "through the portal (") ? l : ""
+    AssertTrue(InStr(said, "the banner read 'ellO's'"), "says the banner counted: " said)
 }
 
 Test_Craft_CauldronWalkAgainWhenThePortalMissed() {

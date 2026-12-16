@@ -651,6 +651,8 @@ class Config {
             result := Config.Defaults(name)
         else if (name = "quests")
             Config._DropRetiredQuests(result), Config._AddMissingQuests(result)
+        if (name = "potions" && status = "ok")
+            Config._AddMissingPotions(result)
         if (name = "potions")
             Config._FillPotionDescriptions(result)
         this.dcache[name] := result
@@ -685,6 +687,22 @@ class Config {
                 dest["quests"].Push(Map("name", dq["name"], "enabled", 0))
             }
         }
+    }
+
+    ; A potions.json from an older version lacks potions added since
+    ; (Miracle Rose: 2026-12-10). Default potions missing by id are
+    ; appended as in the defaults (locked, no description), in memory.
+    static _AddMissingPotions(data) {
+        if !(data.Has("potions") && data["potions"] is Array)
+            return
+        have := Map()
+        have.CaseSense := "Off"
+        for p in data["potions"]
+            if (p is Map && p.Has("id"))
+                have[String(p["id"])] := 1
+        for dp in Config._DefPotions()["potions"]
+            if !have.Has(dp["id"])
+                data["potions"].Push(dp)
     }
 
     Data(name) {
@@ -727,7 +745,8 @@ class Config {
         checks := Map("Potion of Bound", "Gives you [Binding]"
             , "Heavenly Potion", "Gives you [Heavenly]`n[Heavenly]: +150,000 Luck"
             , "Oblivion Potion", "Gives you [Oblivion] status"
-            , "Godlike Potion", "Gives you [Deification]")
+            , "Godlike Potion", "Gives you [Deification]"
+            , "Miracle Rose", "Overcoming the Impossible")
         for p in data["potions"] {
             if !(p is Map && p.Has("name") && p["name"] is String)
                 continue
@@ -793,6 +812,11 @@ class Config {
         list.Push(mk("Warp Potion", "Warp Potion", "", 1))
         for n in more
             list.Push(mk(n, n, "", 1))
+        ; Ado's event potion (the owner, 2026-12-10): its tile reads "Miracle
+        ; Rose", its description "...[Miracle] and [Overcoming the Impossible]"
+        ; (Sol's RNG wiki, 2026-12-15). +200,000 luck for one roll: locked,
+        ; like Heavenly, until the player unlocks it on the Potions page.
+        list.Push(mk("Miracle Rose", "Miracle Rose", "Overcoming the Impossible", 1))
         return Map("potions", list)
     }
 

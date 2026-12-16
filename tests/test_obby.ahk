@@ -39,6 +39,7 @@ class ObStore {
         this.prompt := false         ; a Roblox purchase prompt is up (Esc closes it)
         this.promptStuck := false    ; ... and Esc does not close it
         this.closed := false         ; the storage never opens (its button does nothing)
+        this.openDrop := 0           ; clicks on its button the game drops (the first n)
         this.buffShown := true       ; the buff list button shows its calibrated colour (both states)
         this.promptOnExpand := false ; a click on buff_expand opens a Roblox purchase prompt
         this.openAtStart := false    ; the storage is open already (left open)
@@ -87,7 +88,7 @@ class ObStore {
     State() {
         search := this.leftover, selected := "", eq := this.initial, open := this.openAtStart, last := "", expanded := false, tab := "regular", dropped := 0, closes := 0
         coll := this.coll, prompt := this.prompt
-        daily := this.daily, dailyCloses := 0, typed := false
+        daily := this.daily, dailyCloses := 0, typed := false, openClicks := 0
         quest := this.quest, questCloses := 0
         hist := [], before := ""
         scrolled := this.scrolled
@@ -122,7 +123,7 @@ class ObStore {
                 }
                 switch last {
                     ; its sidebar button toggles it; the Collections screen covers the button
-                    case "10,10": open := open ? false : (!coll && !this.closed), selected := open ? selected : ""
+                    case "10,10": open := open ? false : (!coll && !this.closed && ++openClicks > this.openDrop), selected := open ? selected : ""
                     case "525,158": coll := false         ; Input.ResetCoords menuClose
                     case "1890,527":                      ; Input.DailyX
                         if (dailyCloses++ >= this.dailyDrop)
@@ -1035,7 +1036,7 @@ Test_Obby_StorageNotOpenNothingClicked() {
     o.s.closed := true
     sw := o.t.PutOnSailor(SchedCtx())
     AssertTrue(!sw.ok, "no swap")
-    AssertEq(o.io.Clicks(), 1, "only its button clicked")
+    AssertEq(o.io.Clicks(), 2, "only its button clicked (once more after a wait)")
     AssertEq(QmCountMoves(o.io, "move 122,-25"), 0, "no tab clicked")
     AssertEq(QmCountMoves(o.io, "move 400,400"), 0, "no close clicked (it is not open)")
     AssertTrue(InStr(sw.why, "did not open"), "why says it")
@@ -1945,4 +1946,84 @@ Test_Obby_ScrolledListIsScrolledBackUp() {
     o2 := QmObbyTask("Glock")
     o2.t.Run(SchedCtx())
     AssertEq(QmObbyFirst(o2.io, "wheel up " ObbyTask.ListWheel), 0, "no wheel when the results show")
+}
+
+; A tester (2026-12-10, 1920x1080, Test my calibration): the cursor went to
+; the left of the Aura Storage's search box. The search click follows the
+; box's "Search" text when it reads away from aura_search.
+Test_Obby_SearchClickFollowsTheBox() {
+    o := QmObbyTask("Sailor")
+    c := {aura_search: {x: 1146, y: 490}}
+    calls := []
+    o.t._findFn := (x, y, w, h, re, scale := 1) => (calls.Push([x, y, w, h]), {x: 1290, y: 492, text: "Search"})
+    p := o.t._SearchSpot(c)
+    AssertEq(p.x "," p.y, "1290,492", "clicked where the box's text reads")
+    AssertTrue(calls[1][1] < 1146 && calls[1][1] + calls[1][3] > 1290, "the read covers both sides of aura_search")
+    found := false
+    for m in o.logs
+        if InStr(m, "aura_search")
+            found := true
+    AssertTrue(found, "the log says aura_search is off")
+    o.t._findFn := (x, y, w, h, re, scale := 1) => {x: 1150, y: 489, text: "Search"}
+    p := o.t._SearchSpot(c)
+    AssertEq(p.x "," p.y, "1146,490", "close enough: the calibrated point")
+    o.t._findFn := (x, y, w, h, re, scale := 1) => ""
+    p := o.t._SearchSpot(c)
+    AssertEq(p.x "," p.y, "1146,490", "no text (a search typed before): the calibrated point")
+    o.t._findFn := ""
+    AssertEq(o.t._SearchSpot(c).x, 1146, "no reader: the calibrated point")
+}
+
+; Live 1366x768 2026-12-11 01:43 and 03:11: after a missed blessing the open
+; list was not collapsed ("no blind click") though its saved screen had the
+; minus, found offline. The mouse was still where buff_expand was clicked,
+; over the bar. Here the bar reads as closed while the mouse is over it:
+; the collapse moves the mouse off first and finds the minus.
+Test_Obby_CollapseMovesTheMouseOffTheBar() {
+    o := QmObbyTask()
+    io := o.io
+    openR := ObBarRect("obby_buffs_open_1440.png"), closedR := ObBarRect("obby_buffs_closed_1440.png")
+    o.t._env.rectFn := (x, y, w, h) => (ObMouseOnBar(io) ? closedR : openR).Call(x, y, w, h)
+    io.MoveTo(1997, 1400)
+    o.t._Collapse(SchedCtx(), {x: 1997, y: 1400, color: "0xFFFFFF"}, false)
+    AssertTrue(!QmObbyLogHas(o.logs, "not collapsed"), "the list was collapsed")
+    AssertTrue(InStr(io.log[io.log.Length - 1] " " io.log[io.log.Length], "move 12") || ObClickedNear(io, 1244, 1399), "clicked the minus")
+}
+
+ObMouseOnBar(io) {
+    i := io.log.Length
+    while (i >= 1) {
+        if RegExMatch(io.log[i], "^move (\d+),(\d+)", &m)
+            return Abs(Integer(m[2]) - 1400) <= 80
+        i--
+    }
+    return false
+}
+
+ObClickedNear(io, x, y) {
+    for e in io.log
+        if RegExMatch(e, "^move (\d+),(\d+)", &m) && Abs(Integer(m[1]) - x) <= 6 && Abs(Integer(m[2]) - y) <= 4
+            return true
+    return false
+}
+
+; Live 1280x720 2026-12-11 02:26: the obby started 1 s after the craft's
+; respawn, the click on Aura Storage did nothing and the obby was skipped.
+; One more click after a wait opens it.
+Test_Obby_StorageClickDroppedOnceIsClickedAgain() {
+    o := QmObbyTask("Glock")
+    o.s.openDrop := 1
+    sw := o.t.PutOnSailor(SchedCtx())
+    AssertTrue(sw.ok, "swapped on the second click (" sw.why ")")
+    AssertEq(o.s.State().eq, "Sailor", "Sailor on")
+}
+
+; Live 1280x960 2026-12-11 19:29 and 19:30: Equip read 'I quip' (the E as
+; "I "), twice, and the obby was skipped.
+Test_Obby_EquipReadWithItsELost() {
+    AssertEq(ObbyTask.ButtonState("I quip"), "off", "'I quip' is Equip")
+    AssertEq(ObbyTask.ButtonState("quip"), "off", "'quip' is Equip")
+    AssertEq(ObbyTask.ButtonState("Un quip"), "", "not taken for Equip after Un")
+    AssertEq(ObbyTask.ButtonState("Unequip"), "on", "Unequip still on")
+    AssertEq(ObbyTask.ButtonState("Remove"), "never", "Remove still never")
 }

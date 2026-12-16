@@ -136,8 +136,9 @@ class FishingTask {
     static Native() => Screen.IsIdentity() && Screen.Ui = 1 && !FishingTask.FitOn()
     static CardAnchor := [0.5, 0.5]
     static UiPoints := [[0.5333, 0.726], [0.75, 0.84], [1.0, 1.0]]
-    static UiK(s) {
-        p := FishingTask.UiPoints
+    static CardUiPoints := [[0.5333, 0.752], [0.75, 0.84], [1.0, 1.0]]
+    static UiK(s, points := "") {
+        p := IsObject(points) ? points : FishingTask.UiPoints
         i := 1
         while (i < p.Length - 1 && s > p[i + 1][1])
             i++
@@ -188,6 +189,12 @@ class FishingTask {
         ; Size the card by height here, independent of the measured reel bar.
         if (a == FishingTask.CardAnchor && Screen.IsFourThree())
             k := Screen.Ui * FishingTask.UiK(Screen.sy / Screen.Ui)
+        ; Live 1366x768 (2026-12-11 00:11): the card scaled 0.752 (its X at
+        ; 816,211), the reel panel 0.726, and 3 clicks on the X at the
+        ; panel's scale left a Fishing Failed card up. The card follows its
+        ; own points (CardUiPoints), the same as the panel's from 1080p up.
+        else if (a == FishingTask.CardAnchor && !FishingTask.FitOn())
+            k := Screen.Ui * FishingTask.UiK(FishingTask.UiS() / Screen.Ui, FishingTask.CardUiPoints)
         sx := Screen.cx + a[1] * Screen.cw + k * (x - a[1] * Screen.DesignW)
         sy := Screen.cy + a[2] * Screen.ch + k * (y - a[2] * Screen.DesignH)
         return Screen.Inv(Round(sx), Round(sy))
