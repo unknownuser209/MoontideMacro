@@ -14,6 +14,14 @@
 ;                              999999). Tiers: GameLists.MatchRewards. The
 ;                              task's picture keys "w<width>#<n>" (MatchVision)
 ;                              -> the amount text width (narrow = rare).
+;   MatchLogic.Category(key)   a picture key's kind by its amount's width:
+;                              rare (x1) | fortune (x5..x25) | lucky
+;                              (x100 / x200) | coins.
+;   prefs (First / Second)     Map category -> "first" | "skip" (else normal).
+;                              A "first" pair goes before the others. A "skip"
+;                              pair is left while a tile is still hidden and
+;                              chances are spare, and taken once every tile
+;                              was seen or the chances left need it.
 ;   MatchLogic.NewBoard(n)     n tiles (default 20), each a Map with "state"
 ;                              (hidden | seen | matched | unreadable) and "key".
 ;   MatchLogic.First(board, turnsLeft)         tile to flip first this turn.
@@ -77,6 +85,36 @@ class MatchLogic {
         return GameLists.MatchTier(item) * 1000000 - Min(amount, 999999)
     }
 
+    static Category(key) {
+        if !RegExMatch(String(key), "^w(\d+)#", &m)
+            return ""
+        w := Integer(m[1])
+        return (w <= 18) ? "rare" : (w <= 38) ? "fortune" : (w <= 52) ? "lucky" : "coins"
+    }
+
+    static _Pref(key, prefs) {
+        c := MatchLogic.Category(key)
+        return (IsObject(prefs) && prefs.Has(c)) ? prefs[c] : "normal"
+    }
+
+    ; lower is better: wanted, then normal, then skipped, each by value
+    static _Rank(key, prefs) {
+        p := MatchLogic._Pref(key, prefs)
+        return (p = "first" ? 0 : p = "skip" ? 2 : 1) * 100000000 + MatchLogic.Value(key)
+    }
+
+    ; skipped kinds with two seen tiles: each is one chance to cash in
+    static _SkipPairs(board, prefs) {
+        n := Map()
+        for t in board
+            if (t["state"] = "seen" && t["key"] != "" && MatchLogic._Pref(t["key"], prefs) = "skip")
+                n[t["key"]] := (n.Has(t["key"]) ? n[t["key"]] : 0) + 1
+        pairs := 0
+        for k, c in n
+            pairs += c // 2
+        return pairs
+    }
+
     static NewBoard(n := 20) {
         board := []
         Loop n
@@ -107,9 +145,10 @@ class MatchLogic {
             board[b]["state"] := "matched"
     }
 
-    static First(board, turnsLeft) {
+    static First(board, turnsLeft, prefs := "") {
         ; rule 1: the most valuable known pair.
         bestI := 0, bestV := 0
+        skipI := 0, skipV := 0, skips := 0
         for i, t in board {
             if (t["state"] != "seen" || t["key"] = "")
                 continue
@@ -117,8 +156,12 @@ class MatchLogic {
                 if (j <= i)
                     continue
                 if (u["state"] = "seen" && u["key"] == t["key"] && MatchLogic._Paired(board, i, j)) {
-                    v := MatchLogic.Value(t["key"])
-                    if (bestI = 0 || v < bestV)
+                    v := MatchLogic._Rank(t["key"], prefs)
+                    if (MatchLogic._Pref(t["key"], prefs) = "skip") {
+                        skips += 1
+                        if (skipI = 0 || v < skipV)
+                            skipI := i, skipV := v
+                    } else if (bestI = 0 || v < bestV)
                         bestI := i, bestV := v
                     break
                 }
@@ -126,12 +169,21 @@ class MatchLogic {
         }
         if bestI
             return bestI
+        ; a skipped pair: once nothing is hidden, or each chance left has one
+        if skipI {
+            hidden := false
+            for t in board
+                if (t["state"] = "hidden")
+                    hidden := true
+            if (!hidden || turnsLeft <= skips)
+                return skipI
+        }
         ; last turn: the best single is the only thing worth a guess.
         if (turnsLeft <= 1) {
             for i, t in board {
-                if (t["state"] != "seen")
+                if (t["state"] != "seen" || MatchLogic._Pref(t["key"], prefs) = "skip")
                     continue
-                v := MatchLogic.Value(t["key"])
+                v := MatchLogic._Rank(t["key"], prefs)
                 if (bestI = 0 || v < bestV)
                     bestI := i, bestV := v
             }
@@ -147,9 +199,18 @@ class MatchLogic {
         return 0
     }
 
-    static Second(board, first, turnsLeft) {
+    static Second(board, first, turnsLeft, prefs := "") {
         key := board[first]["key"]
-        if (key != "") {
+        ; a skipped partner: a new tile instead, while there is one to learn
+        ; from and a chance after this one
+        explore := false
+        if (key != "" && turnsLeft > MatchLogic._SkipPairs(board, prefs) && turnsLeft > 1
+            && MatchLogic._Pref(key, prefs) = "skip") {
+            for i, t in board
+                if (i != first && t["state"] = "hidden")
+                    explore := true
+        }
+        if (key != "" && !explore) {
             for i, t in board {
                 if (i != first && t["state"] = "seen" && t["key"] == key && MatchLogic._Paired(board, first, i))
                     return i

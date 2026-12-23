@@ -236,12 +236,15 @@ class App {
         ; fullscreen app or the lock screen is up" (never refocused then)
         this._idleMsFn := App._Dep(d, "idleMs", (App._Dep(d, "roblox", Roblox) == Roblox) ? (() => A_TimeIdlePhysical) : (() => 0))
         this._userBusyFn := App._Dep(d, "userBusy", () => App.UserBusy())
+        this._f11Fn := App._Dep(d, "f11", () => Send("{F11}"))
         this._awayAt := []                           ; _AwayRefocus tries (ms)
         this._stall := {key: "", since: "", at: 0, told: false, failTold: false}
         this._handPause := false                     ; paused by F2 / a button / Discord
         this.fixit := FixIt()                        ; fix-it cards (idea 10): rules over the log
         this._fixOn := false                         ; cards only in the real app (Boot), never in tests
         this._fixCard := ""
+        real := App._Dep(d, "roblox", Roblox) == Roblox
+        this._awakeFn := App._Dep(d, "keepAwake", real ? ((on) => App.KeepAwake(on)) : ((on) => 0))
         this._hiResOn := App._Dep(d, "hiRes", true)  ; Start / Stop hold the 1 ms timer (tests: off)
         ; v1.6 services (Boot "normal" makes the real ones; tests may pass them)
         this.daily := App._Dep(d, "daily", "")       ; DailyStats: today / this run / 30 days
@@ -620,6 +623,7 @@ class App {
         ; each one up; counted with the walks' own requests)
         if this._hiResOn
             try Input.HiRes(true)
+        this._awakeFn.Call(true)
         Lag.Use(this.cfg)                       ; laggy PC mode (General.laggyPc): longer waits this run
         if (Lag.F > 1)
             this.Log("laggy PC mode: menu, shop and respawn waits x" Lag.F)
@@ -777,6 +781,8 @@ class App {
             this._ShiftOff()
         this._IdleOff()
         this._started := false
+        if was
+            this._awakeFn.Call(false)
         if (was && this._hiResOn)
             try Input.HiRes(false)
         this._pauseReason := ""
@@ -789,7 +795,7 @@ class App {
             if (bySchedule && IsObject(this.sched))
                 try this.sched.NoteStop()
             this.Log("Stopped (" why ")")
-            this._Send("startstop", "Macro stopped", "## Session summary`nStopped: " App._Cap(why), 0x0B2A5B, this._StopFields(this._uptime))
+            this._Send("startstop", App._StopTitle(this._uptime, why), "", 0x0B2A5B, this._StopFields(this._uptime))
             this._PluginCall("OnStop")
         }
         this._Status()
@@ -867,6 +873,7 @@ class App {
     static AwayMax := 3
     static AwayWindowMs := 3600000
     static AwayRetryMs := 60000
+    static FullscreenWaitMs := 2000
     static StallNotes := Map("Waiting for Roblox focus", "Roblox would not come to the front, so no task can start. Close or minimize what is in front of it (a window that runs as administrator can block it), or click into Roblox.")
 
     _PauseWatch(now, win) {
@@ -885,7 +892,7 @@ class App {
             s.key := key, s.since := since, s.failTold := false, s.told := false, s.at := (since != "") ? since : now
         if (key = "")
             return
-        if (key = "unfocused" && this._AwayRefocus(now, win))
+        if ((key = "unfocused" || key = "notfs") && this._AwayRefocus(now, win))
             return
         if (s.told || now - s.at < App.PauseTellMs)
             return
@@ -907,9 +914,13 @@ class App {
     }
 
     ; "Roblox lost focus" and the player is away: Roblox back in front and
-    ; resumed. -> true when resumed.
+    ; resumed. The same for a Roblox that left fullscreen (not in windowed
+    ; play): one F11. -> true when resumed.
     _AwayRefocus(now, win) {
-        if (!this._AwayOn() || IsObject(this._running) || win != "ok")
+        fs := (win = "notfs" && this._pauseReason = App.Msg["notfs"][1])
+        if (!this._AwayOn() || IsObject(this._running) || (win != "ok" && !fs))
+            return false
+        if (fs && this.cfg.Get("General.windowed", 0))
             return false
         idle := 0, busy := true
         try idle := this._idleMsFn.Call()
@@ -934,8 +945,15 @@ class App {
             this._stall.failTold := true
             return false
         }
+        if (fs && this._Window() = "notfs") {      ; focusing restores a minimized one
+            this._f11Fn.Call()
+            this._sleepFn.Call(App.FullscreenWaitMs)
+            if (stopSerial != this._stopSerial || this._handPause || this._Window() != "ok")
+                return false
+        }
         mins := idle // 60000
-        line := "Roblox lost focus and nobody used the PC for " mins " min, so Roblox was put back in front and the macro goes on." front
+        line := (fs ? "The Roblox window could not be used" : "Roblox lost focus") " and nobody used the PC for " mins " min, so "
+            . (fs ? "Roblox was put back to fullscreen" : "Roblox was put back in front") " and the macro goes on." front
             . " (" this._awayAt.Length " of " App.AwayMax " this hour; switch: Settings > Recovery > Bring Roblox back when I'm away)"
         this.Log("Resumed: " line)
         this._Send("errors", "Macro resumed", line, 0xF2A93B)
@@ -2595,32 +2613,42 @@ class App {
         return out
     }
 
-    ; Session summary fields for the stop message ("" when nothing ran):
-    ; uptime, loops, fishing (caught / got away / catch rate), selling and
-    ; whatever else ran (state.stats, reset on Start). Zero rows are left out
-    ; except the fishing ones once anything was reeled.
+    ; The stop message (the owner's pick of five designs, 2026-12-23: the old
+    ; one field per number filled the screen): the time and reason in the
+    ; title, then Fishing / Selling / World columns and one line for the rest.
+    static _StopTitle(upMs, why) => "Macro stopped " Chr(0xB7) " " App._Duration(upMs) " " Chr(0xB7) " " why
+
+    ; "" when nothing ran (state.stats, reset on Start); zero lines are left
+    ; out, except lost and the catch rate once anything was reeled.
     _StopFields(upMs) {
         st := (this.state.HasProp("stats") && this.state.stats is Map) ? this.state.stats : Map()
         if !this._loops && upMs <= 0 && st.Count = 0
             return ""
         g := (k) => st.Has(k) ? st[k] : 0
-        f := [Webhook.Field(Emoji.Timer " Ran for", App._Duration(upMs)), Webhook.Field(Emoji.Cycle " Loops", String(this._loops))]
+        join := (rows, sep) => (out := "", this._JoinInto(&out, rows, sep, g), out)
         caught := g("fishCaught"), lost := g("fishFailed")
-        if (caught + lost > 0) {
-            f.Push(Webhook.Field(Emoji.Fish " Fish caught", App._Num(caught)))
-            f.Push(Webhook.Field(Emoji.Cross " Got away", App._Num(lost)))
-            f.Push(Webhook.Field(Emoji.Check " Catch rate", Round(100 * caught / (caught + lost)) "%"))
-        }
-        rows := [["falseBites", Emoji.Warn " False bites"], ["repaths", Emoji.Compass " Re-walks"]
-            , ["sells", Emoji.Money " Sell trips"], ["fishTypesSold", Emoji.Money " Fish types sold"]
-            , ["biomes", Emoji.Globe " Biomes seen"], ["rareBiomes", Emoji.Siren " Rare biomes"]
-            , ["runs.potions", Emoji.Potion " Potion runs"], ["runs.craft", Emoji.Alembic " Craft runs"]
-            , ["runs.quests", Emoji.Scroll " Quest board runs"], ["runs.merchant", Emoji.Cart " Merchant visits"]]
+        fish := ""
+        if (caught + lost > 0)
+            fish := App._Num(caught) " caught`n" App._Num(lost) " lost (" Round(100 * caught / (caught + lost)) "%)`n"
+        fish .= App._Num(this._loops) " loops"
+        sell := join([["sells", "", " trips"], ["fishTypesSold", "", " types"], ["fishCoins", "+", " coins"]], "`n")
+        world := join([["biomes", "", " biomes"], ["rareBiomes", "", " rare"], ["runs.merchant", "", " merchant"]], "`n")
+        also := join([["runs.potions", "", " potion"], ["runs.craft", "", " craft"], ["runs.quests", "", " quest"]
+            , ["falseBites", "", " false bites"], ["repaths", "", " re-walks"]], " " Chr(0xB7) " ")
+        ; an empty value drops its field (Webhook._NormFields)
+        return [Webhook.Field(Emoji.Fish " Fishing", fish), Webhook.Field(Emoji.Money " Selling", sell)
+            , Webhook.Field(Emoji.Globe " World", world), Webhook.Field(Chr(0x1F527) " Also", also, false)]
+    }
+
+    _JoinInto(&out, rows, sep, g) {
         for r in rows
             if g(r[1])
-                f.Push(Webhook.Field(r[2], App._Num(g(r[1]))))
-        return f
+                out .= (out = "" ? "" : sep) r[2] App._Num(g(r[1])) r[3]
     }
+
+    ; no sleep and no screen off during a run (ES_CONTINUOUS | SYSTEM |
+    ; DISPLAY): a laptop left alone slept through waits and rejoins
+    static KeepAwake(on) => DllCall("SetThreadExecutionState", "UInt", on ? 0x80000003 : 0x80000000)
 
     ; 3725000 -> "1h 2m 5s"
     static _Duration(ms) {
@@ -2637,8 +2665,6 @@ class App {
         return t out
     }
 
-    ; "manual" -> "Manual."
-    static _Cap(t) => StrUpper(SubStr(Trim(t), 1, 1)) SubStr(Trim(t), 2) "."
 
     ; Start announcement fields (what this run will do), from the current config.
     ; -> Array of Webhook.Field maps; inline ones show three per row.
@@ -3834,8 +3860,8 @@ class App {
             if this._started {
                 this._started := false
                 this.ctx.Stop()
-                this._Send("startstop", "Macro stopped", "## Session summary`nStopped: app exited.", 0x0B2A5B
-                    , this._StopFields(this.Now() - this._startedAt))
+                up := this.Now() - this._startedAt
+                this._Send("startstop", App._StopTitle(up, "app exited"), "", 0x0B2A5B, this._StopFields(up))
                 if IsObject(this.daily)
                     try this.daily.StopSession()
             }

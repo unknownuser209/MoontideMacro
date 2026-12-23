@@ -293,6 +293,8 @@ class CraftTask {
     static DialogBody := {x: 960, y: 915, w: 940, h: 265, scale: 2
         , words: ["skip", "click", "flarg", "florg", "captain", "want", "avvv", "arrr"]}
     static DefaultMinIntervalMin := 10
+    ; the purchase window's quantity box, around fisher_qty
+    static QtyBox := {dx: -120, dy: -28, w: 240, h: 56, scale: 2}
     static CauldronIds := ["cauldron_search", "cauldron_open_recipe", "cauldron_add_all", "cauldron_close"]   ; points
     static CauldronRects := ["cauldron_gui", "cauldron_result"]
     static ResultCards := 3        ; Godly Potion: three cards share the title
@@ -1732,6 +1734,17 @@ class CraftTask {
             Input.TypeText(item.qty, io)
             if !env.Wait(CraftTask.TypeSettleMs, ctx)
                 return ""
+            r := this._CheckQty(ctx, plan, item)
+            if (r < 0)
+                return ""
+            if !r {
+                if (this._ClosePurchase(ctx, plan) < 0)
+                    return ""
+                msg := item.name ": not bought: the quantity box did not take " item.qty
+                env.Log("craft: " msg)
+                env.Report("errors", "Craft: wrong quantity", msg, 0xE74C3C)
+                return {ok: false, line: msg}
+            }
             ; the confirm is seen by one pixel colour or a title: a Roblox
             ; purchase prompt (Robux) over that spot must never take the
             ; click. Only its Robux lines count here (the shop's own window
@@ -1761,6 +1774,51 @@ class CraftTask {
         env.Log("craft: " msg)
         env.Report("errors", "Craft purchase not confirmed", msg, 0xE74C3C)
         return {ok: false, line: msg}
+    }
+
+    ; The number in the quantity box, -1 when it does not read as a number.
+    _QtyRead(plan) {
+        pt := plan.qtyPt, b := CraftTask.QtyBox
+        t := Screen.WithMode("C", () => (this._env.ocrFn)(pt.x + b.dx, pt.y + b.dy, b.w, b.h, b.scale))
+        t := RegExReplace(String(t), "[\s,.]")
+        if !RegExMatch(t, "^[0-9OoIl|]{1,7}$") || !RegExMatch(t, "\d")
+            return -1
+        return Integer(RegExReplace(RegExReplace(t, "[Oo]", "0"), "[Il|]", "1"))
+    }
+
+    ; 2026-12-23: ~5000 extra Lucky Potions after 4 buys of 250, so the box
+    ; kept its own "1" in front (1250). A box that reads MORE than asked is
+    ; typed again, then its leading digit deleted; still more = no buy. One
+    ; that does not read buys as before. The window is saved to the log's
+    ; path each time, so the box can be checked afterwards.
+    ; -> 1 go on | 0 do not buy | -1 stopped
+    _CheckQty(ctx, plan, item) {
+        env := this._env, io := env.io
+        gap := plan.coords["craft"]["stepMs"]
+        want := Integer(item.qty)
+        got := this._QtyRead(plan)
+        shot := HasMethod(io, "Shot") ? io.Shot() : ""
+        env.Log("craft: quantity box reads " (got < 0 ? "nothing" : got) " (asked " want ")"
+            . (shot != "" ? ", window saved to " shot : ""))
+        if (got <= want)
+            return 1
+        Screen.WithMode("C", () => env.Click(plan.qtyPt))
+        if !env.Wait(gap, ctx)
+            return -1
+        Input.ClearText(io)
+        Input.TypeText(item.qty, io)
+        if !env.Wait(CraftTask.TypeSettleMs, ctx)
+            return -1
+        got := this._QtyRead(plan)
+        if (got > want && String(got) = "1" item.qty) {
+            Input.Key("Home", 30, io)
+            Input.Key("Delete", 30, io)
+            if !env.Wait(CraftTask.TypeSettleMs, ctx)
+                return -1
+            got := this._QtyRead(plan)
+        }
+        env.Log("craft: quantity box after typing again reads " (got < 0 ? "nothing" : got))
+        return (got <= want) ? 1 : 0
     }
 
     ; ---- Stella ------------------------------------------------------------

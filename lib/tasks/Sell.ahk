@@ -2,6 +2,7 @@
 #Include %A_LineFile%\..\FishLogic.ahk
 #Include %A_LineFile%\..\..\UiStuck.ahk
 #Include %A_LineFile%\..\..\RouteRecorder.ahk
+#Include %A_LineFile%\..\..\TileDigits.ahk
 ; ---------------------------------------------------------------------------
 ; SellTask: walk the timed route to the seller, sell, walk back (priority 6).
 ;
@@ -424,6 +425,44 @@ class SellTask {
     ; at scale 2 (t2), or its Cancel button's label (tCancel).
     static PopupSecond(t2, tCancel) => SellTask.Seen(SellTask.ShopChecks.popup, t2) || RegExMatch(tCancel, SellTask.CancelRe) > 0
 
+    ; the Fishing Shop's fish coin balance, right of its icon. OCR garbles the
+    ; game font's cyan digits ("1,12anao"), so their shapes are matched
+    ; (TileDigits); the commas are too short to count as digits.
+    static CoinBox := {x: 1655, y: 336, w: 210, h: 40}
+    ; one trip never earns this much: a bigger gain is a misread
+    static CoinGainMax := 2000000
+
+    ; -> the balance in the CoinBox of grab(x1, x2, ys, stride), or -1
+    static ReadCoins(grab) {
+        b := SellTask.CoinBox
+        ; one sample per screen px (4:3 stretches the two axes apart)
+        st := Screen.IsIdentity() ? 1 : 1 / Screen.sx
+        sty := Screen.IsIdentity() ? 1 : 1 / Screen.sy
+        ys := [], y := b.y
+        while (y < b.y + b.h)
+            ys.Push(y), y += sty
+        try {
+            rows := grab(b.x, b.x + b.w - 1, ys, st)
+            w := rows[1].Length, h := rows.Length
+            m := Buffer(w * h, 0)
+            for j, row in rows
+                for i, c in row
+                    if (((c >> 16) & 0xFF) < 160 && ((c >> 8) & 0xFF) >= 170 && (c & 0xFF) >= 170)
+                        NumPut("UChar", 1, m, (j - 1) * w + i - 1)
+            t := TileDigits.FromMask(m, w, h)
+            return (t = "") ? -1 : Integer(t)
+        } catch Any {
+            return -1
+        }
+    }
+
+    static CoinGain(before, after) {
+        d := after - before
+        return (before >= 0 && after >= 0 && d > 0 && d <= SellTask.CoinGainMax) ? d : 0
+    }
+
+    _Coins() => this.deps.HasOwnProp("grab") && IsObject(this.deps.grab) ? SellTask.ReadCoins(this.deps.grab) : -1
+
     ; A screen check reads: c.re matches, or (without re) one of c.words.
     static Seen(c, txt) {
         if c.HasOwnProp("re")
@@ -461,6 +500,7 @@ class SellTask {
         if !io.Wait(Lag.Ms(sc.settleMs), ctx)
             return -1
         tOpen := A_TickCount - tOpen
+        coins := this._Coins()
         sold := 0
         ph := [0, 0, 0, 0, 0]          ; per fish type: grid, clicks, popup, close, after (ms)
         p0 := A_TickCount              ; maxRounds 0: no round, the log line below still reads it
@@ -537,6 +577,13 @@ class SellTask {
                 , (ph[1] + ph[2] + ph[3] + ph[4] + ph[5]) / sold / 1000
                 , ph[1] / sold / 1000, ph[2] / sold / 1000, ph[3] / sold / 1000, ph[4] / sold / 1000, ph[5] / sold / 1000) : ""))
         FishLogic.Bump(this.state, "fishTypesSold", sold)
+        if sold {
+            after := this._Coins()
+            gain := SellTask.CoinGain(coins, after)
+            if gain
+                FishLogic.Bump(this.state, "fishCoins", gain)
+            d.log.Call("sell: fish coins " (gain ? "+" gain " (now " after ")" : "not counted (read " coins " then " after ")"))
+        }
         return 1
     }
 

@@ -352,3 +352,17 @@ Test_LogBundle_ReelTraceIncluded() {
         LbClean(rig)
     }
 }
+
+; "will my rare biome potions pop?" (2026-12-23) cannot be answered without them
+Test_LogBundle_PotionSetupIncluded() {
+    rig := LbRig()
+    try {
+        DirCreate(rig.root "\data")
+        FileAppend('{"biomes":[]}', rig.root "\data\biomes.json")
+        FileAppend('{"potions":[]}', rig.root "\data\potions.json")
+        AssertEq(LogBundle.Make(rig.root, rig.opts).ok, 1, "made")
+        for f in ["biomes.json", "potions.json"]
+            AssertTrue(FileExist(rig.cap "\" f) != "", "contains " f)
+    } finally
+        LbClean(rig)
+}

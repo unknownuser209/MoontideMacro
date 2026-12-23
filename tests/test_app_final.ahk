@@ -867,3 +867,48 @@ Test_App_ManualPauseBeatsAwayRefocus() {
     AssertTrue(!t.app._AwayRefocus(t.app.Now(), "ok"), "manual pause cancels the auto resume")
     AssertTrue(t.app.ctx.IsPaused(), "stays paused after Roblox gets focus")
 }
+
+; A tester (2026-12-23, a laptop only for Sol's): Roblox left fullscreen once
+; and the macro stayed paused until somebody came home.
+AwayFsRig(windowed := 0) {
+    t := AppTestMake(Map("cfgVals", Map("General.sound", 0, "Medal.onRareBiome", 0, "General.windowed", windowed)))
+    t.app.Start()
+    t.rb.fs := false
+    t.app._PauseFor("notfs")
+    t.app._idleMsFn := () => App.AwayMs
+    t.app._userBusyFn := () => false
+    t.presses := 0
+    t.app._f11Fn := () => (t.presses++, t.rb.fs := true)
+    return t
+}
+
+Test_App_AwayPutsRobloxBackToFullscreen() {
+    t := AwayFsRig()
+    AssertTrue(t.app._AwayRefocus(t.app.Now(), "notfs"), "resumed")
+    AssertEq(t.presses, 1, "one F11")
+    AssertTrue(!t.app.ctx.IsPaused(), "running again")
+}
+
+Test_App_AwayFullscreenNotWhenSomeoneIsThere() {
+    t := AwayFsRig()
+    t.app._idleMsFn := () => 1000
+    AssertTrue(!t.app._AwayRefocus(t.app.Now(), "notfs"), "someone is using the PC")
+    AssertEq(t.presses, 0, "no F11")
+}
+
+Test_App_AwayFullscreenNotInWindowedMode() {
+    t := AwayFsRig(1)
+    AssertTrue(!t.app._AwayRefocus(t.app.Now(), "notfs"), "windowed play: F11 would not help")
+    AssertEq(t.presses, 0, "no F11")
+}
+
+; 24/7 use (a tester, 2026-12-23): Windows sleep stops a macro that waits
+Test_App_KeepsThePcAwakeWhileRunning() {
+    t := AppTestMake()
+    calls := ""
+    t.app._awakeFn := (on) => (calls .= on ? "1" : "0")
+    t.app.Start()
+    AssertEq(calls, "1", "awake on Start")
+    t.app.Stop("test")
+    AssertEq(calls, "10", "released on Stop")
+}

@@ -932,7 +932,16 @@ class ObbyTask {
             if ctx.ShouldStop()
                 return -1
             r := ObbyTask.TileRect(c.aura_tile_rect, k)
-            if !this._TileHere(r) {
+            here := this._TileHere(r)
+            ; a tester (2026-12-23) had two tiles and the second read empty:
+            ; one more look, the mouse off the grid, before believing it
+            if (!here && k > 1) {
+                env.io.MoveTo(c.aura_search.x, c.aura_search.y)
+                if !env.Wait(ObbyTask.PickMs, ctx)
+                    return -1
+                here := this._TileHere(r)
+            }
+            if !here {
                 ; an empty slot: no more results on this tab (and never a
                 ; click there: it goes through into the world)
                 env.Log("obby: result tile " k " on the " tabName " tab is empty: no more results there")
@@ -981,6 +990,9 @@ class ObbyTask {
         }
         if (seen != "")
             env.Log("obby: no result on the " tabName " tab reads as " aura ": " SubStr(seen, 1, 300))
+        ; the last screen shows the Special tab only: keep this one too
+        if (seen != "" && this._tab = 1)
+            this._Shot("aura search on the Regular tab")
         return 0
     }
 

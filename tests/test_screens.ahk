@@ -1359,3 +1359,18 @@ Test_Screens_Aura1366ScrolledListAndTitle() {
         }
     } finally Screen.Reset()
 }
+
+; The fish coin total comes from the shop's own balance (2026-12-23).
+Test_Screens_FishCoinBalanceReads() {
+    g := MatchFileGrab(ScrPath("fishshop_hell_sell"))
+    AssertEq(SellTask.ReadCoins((x1, x2, ys, st) => ScrStripRows(g, x1, x2, ys, st)), 1123130, "2560x1440 Hell")
+    ; other sizes: some digits match too weakly - no number, never a wrong one
+    ScrnAt(0, 0, 1440, 1080, () => AssertEq(
+        SellTask.ReadCoins(RsMapGrab(MatchFileGrab(ScrPath("fishing_shop_sell_1440x1080")))), -1, "1440x1080"))
+    ScrnAt(0, 0, 1920, 1080, () => ScrCoinsAt1080())
+}
+
+ScrCoinsAt1080() {
+    n := SellTask.ReadCoins(RsMapGrab(MatchFileGrab(RsFrame("fishshop_hell_sell", 0.75))))
+    AssertTrue(n = -1 || n = 1123130, "1080p reads " n)
+}

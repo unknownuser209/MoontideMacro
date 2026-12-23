@@ -117,3 +117,56 @@ Test_MatchLogic_NotPairIsNeverPickedAgain() {
     AssertEq(MatchLogic.First(b2, 5), 1, "no pair: the first seen tile")
     AssertEq(MatchLogic.Second(b2, 1, 5), 2, "only tile left")
 }
+
+; The owner's ask (2026-12-23): choose what Memory Match goes for.
+; keys are "w<amount width>#<n>": 16 rare, 22 x5, 34 x20, 45 x100/x200, 62 coins
+MtBoard(keys) {
+    b := MatchLogic.NewBoard()
+    for i, k in keys
+        MatchLogic.Record(b, i, k)
+    return b
+}
+
+Test_MatchPrefs_Category() {
+    AssertEq(MatchLogic.Category("w16#1"), "rare", "x1")
+    AssertEq(MatchLogic.Category("w22#1"), "fortune", "x5")
+    AssertEq(MatchLogic.Category("w34#1"), "fortune", "x20")
+    AssertEq(MatchLogic.Category("w45#1"), "lucky", "x200")
+    AssertEq(MatchLogic.Category("w62#1"), "coins", "x3,000")
+}
+
+Test_MatchPrefs_WantedPairGoesFirst() {
+    b := MtBoard(["w16#1", "w16#1", "w62#2", "w62#2"])
+    AssertEq(MatchLogic.First(b, 8), 1, "no choice: rare first")
+    AssertEq(MatchLogic.First(b, 8, Map("coins", "first")), 3, "coins wanted")
+}
+
+Test_MatchPrefs_SkippedPairLeftWhileTilesAreHidden() {
+    b := MtBoard(["w45#1", "w45#1"])
+    p := Map("lucky", "skip")
+    AssertEq(MatchLogic.First(b, 8, p), 3, "a new tile, not the lucky pair")
+    ; a new tile is another lucky: its partner is known, but skipped
+    MatchLogic.Record(b, 3, "w45#1")
+    AssertEq(MatchLogic.Second(b, 3, 8, p), 4, "explores")
+}
+
+Test_MatchPrefs_SkippedPairTakenOnceEveryTileWasSeen() {
+    b := MatchLogic.NewBoard()
+    Loop 20
+        MatchLogic.Record(b, A_Index, "w16#" A_Index)
+    MatchLogic.Record(b, 7, "w45#99")
+    MatchLogic.Record(b, 12, "w45#99")
+    p := Map("lucky", "skip")
+    AssertEq(MatchLogic.First(b, 8, p), 7, "nothing hidden: the remembered match")
+    AssertEq(MatchLogic.Second(b, 7, 8, p), 12, "its partner")
+}
+
+Test_MatchPrefs_NoChanceWastedOnTheLastTurns() {
+    b := MtBoard(["w45#1", "w45#1", "w45#2", "w45#2"])
+    p := Map("lucky", "skip")
+    AssertEq(MatchLogic.First(b, 2, p), 1, "2 chances, 2 known pairs: cash them")
+    AssertEq(MatchLogic.Second(b, 1, 2, p), 2, "partner")
+    MatchLogic.Matched(b, 1, 2)
+    b2 := MtBoard(["w45#1", "w45#1"])
+    AssertEq(MatchLogic.Second(b2, 1, 1, p), 2, "last chance: take the match")
+}

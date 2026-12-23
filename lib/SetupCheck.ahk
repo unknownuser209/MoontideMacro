@@ -7,6 +7,8 @@
 #Include %A_LineFile%\..\ui\UiLogic.ahk
 #Include %A_LineFile%\..\tasks\Recovery.ahk
 #Include %A_LineFile%\..\tasks\ReelPause.ahk
+#Include %A_LineFile%\..\Biomes.ahk
+#Include %A_LineFile%\..\PotionSafety.ahk
 ; ---------------------------------------------------------------------------
 ; SetupCheck: the "Check my setup" button. Plain-English checks of everything
 ; the macro needs from the PC. Reads only; it never sends a key or a click.
@@ -183,6 +185,8 @@ class SetupCheck {
 
         ; ---- walks: VIP routes without VIP stop short (tester 2026-11-24) ----
         SetupCheck._WalkRow(cfg, add)
+
+        SetupCheck._PotionRow(cfg, add)
 
         ; ---- Discord webhooks (never printed) ------------------------------
         hooks := []
@@ -419,6 +423,71 @@ class SetupCheck {
                 , "If you don't own the VIP gamepass in Sol's RNG, untick VIP gamepass routes (Settings page), or the walks stop short of the fishing spot")
         else
             add("walks", "Walks", "ok", "standard walks (no VIP gamepass)")
+    }
+
+    static PotionIssues := Map("unknown", "not on the Potions page", "locked", "locked"
+        , "no_desc", "no description", "desc_not_unique", "description matches another potion"
+        , "never_use", "never used by the macro", "never_use_prefix", "never used by the macro"
+        , "bad_qty", "no amount", "zero_biome", "per biome is 0", "zero_day", "per day is 0", "zero_run", "per run is 0")
+
+    ; Will a rare biome pop potions? By default none are set, and a potion
+    ; without a description is skipped: players found out after the biome.
+    static _PotionRow(cfg, add) {
+        list := "", safety := ""
+        try {
+            d := cfg.Data("biomes")
+            if (d is Map && d.Has("biomes") && d["biomes"] is Array)
+                list := d["biomes"]
+            safety := PotionSafety.ForCheck(cfg.Data("potions"))
+        }
+        if !IsObject(list) || !IsObject(safety)
+            return
+        configured := false, empty := "", bad := []
+        for b in list {
+            if !(b is Map && b.Has("name") && b["name"] is String)
+                continue
+            biome := Biomes.Find(cfg, b["name"])
+            if !biome["potions"].Length {
+                if biome["rare"]
+                    empty .= (empty = "" ? "" : ", ") b["name"]
+                continue
+            }
+            configured := true
+            if !biome["rare"] {
+                bad.Push(b["name"] " has potions but is not marked rare")
+                continue
+            }
+            for entry in biome["potions"] {
+                id := ""
+                if (entry is Map)
+                    id := entry.Has("id") ? entry["id"] : entry.Has("name") ? entry["name"] : ""
+                qty := (entry is Map && entry.Has("qty")) ? entry["qty"] : ""
+                if (qty is String && RegExMatch(Trim(qty), "i)^(all|max)$"))
+                    qty := 100
+                issue := safety.BiomeSetupIssue(id, qty)
+                if (issue != "")
+                    bad.Push(b["name"] ": " id " (" (SetupCheck.PotionIssues.Has(issue) ? SetupCheck.PotionIssues[issue] : issue) ")")
+            }
+        }
+        fix := "Potions page: add potions to each rare biome, unlock them and give each one a description"
+        if !configured {
+            add("potions", "Rare biome potions", "info", "no biome has potions set, so a rare biome pops nothing (fine if you don't want that)", fix)
+            return
+        }
+        det := ""
+        for t in bad {
+            if (A_Index > 4) {
+                det .= "; +" (bad.Length - 4) " more"
+                break
+            }
+            det .= (det = "" ? "" : "; ") t
+        }
+        if (empty != "")
+            det .= (det = "" ? "" : "; ") "no potion set for " empty
+        if (det != "")
+            add("potions", "Rare biome potions", "warn", det, fix)
+        else
+            add("potions", "Rare biome potions", "ok", "every rare biome has potions ready to use")
     }
 
     static _CalRow(cfg, missing, add) {

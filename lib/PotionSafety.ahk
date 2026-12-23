@@ -123,6 +123,14 @@ class PotionSafety {
             this._Probe()
     }
 
+    ; The config rules only (ConfigIssue / BiomeSetupIssue) for the setup
+    ; check: no usage file is read or written.
+    static ForCheck(potionsCfg) {
+        s := {base: PotionSafety.Prototype}
+        s._caps := PotionSafety._ParseCfg(potionsCfg)
+        return s
+    }
+
     ; ---- config ------------------------------------------------------------
 
     static _ParseCfg(potionsCfg) {
@@ -673,7 +681,12 @@ class PotionSafety {
     DescMatches(ocrText, desc, id := "") {
         d := PotionSafety.Canon(desc)
         read := PotionSafety.Canon(ocrText)
-        if (d != "" && InStr(read, d, true))
+        ; the game writes effect names as "[Lucky]" and OCR reads "[Lucky)";
+        ; a tester's bracket-less description never matched (2026-12-23)
+        words := (t) => Trim(RegExReplace(t, "[\[\]\(\){}]+"))
+        ; nothing word-like right after it: "Fortune I" is not "Fortune II"
+        w := words(d)
+        if (w != "" && RegExMatch(words(read), "\Q" w "\E(?![\p{L}\p{N}])"))
             return true
         ; At windowed 1080p the Binding token read as Bindin. Require the
         ; distinctive full opening sentence as well as the clipped token.

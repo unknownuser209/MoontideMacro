@@ -1854,7 +1854,7 @@ Test_Obby_ListedButMissedSavesTheSearchEvidence() {
         o.s.hide := ["Atlas"]
         AssertEq(o.t.PutBack(SchedCtx(), sw), false, "not put back")
         AssertTrue(QmObbyLogHas(o.logs, "the search box read 'Atlas'"), "the box's text logged")
-        AssertEq(shots.Length, 1, "one screen")
+        AssertEq(shots.Length, 2, "the Regular tab, then the screen at the end")
         AssertTrue(QmObbyLogHas(o.logs, "screen when the aura pick failed saved to"), "its path logged")
         AssertEq(UiStuck.Total(), 0, "not a stuck search (" UiStuck.Text() ")")
     } finally UiStuck.Reset()
@@ -2026,4 +2026,23 @@ Test_Obby_EquipReadWithItsELost() {
     AssertEq(ObbyTask.ButtonState("Un quip"), "", "not taken for Equip after Un")
     AssertEq(ObbyTask.ButtonState("Unequip"), "on", "Unequip still on")
     AssertEq(ObbyTask.ButtonState("Remove"), "never", "Remove still never")
+}
+
+; A tester (2026-12-23): both Sailor tiles were there, but the second read as
+; an empty slot (the cause not seen yet: late or covered), so Sailor was
+; "not among the results". One more look before believing an empty slot.
+Test_Obby_EmptyReadingSecondTileIsLookedAtAgain() {
+    o := QmObbyTask("Glock", , , , ["Sailor Dutchman", "Sailor", "Glock"])
+    misses := {n: 0}
+    real := o.t._env.rectFn
+    o.t._env.rectFn := (x, y, w, h) => (x = 100 + ObbyTask.TileStep.dx && misses.n++ = 0) ? ObDarkPx(w * h) : real.Call(x, y, w, h)
+    AssertEq(o.t.Run(SchedCtx()), 1, "Sailor put on and the blessing seen")
+    AssertTrue(!QmObbyLogHas(o.logs, "result tile 2 on the Regular tab is empty"), "not given up on one reading")
+}
+
+ObDarkPx(n) {
+    px := []
+    Loop n
+        px.Push(0x202428)
+    return px
 }

@@ -411,7 +411,7 @@ Test_Wf_StartAnnouncementGoesToEveryEnabledHook() {
     wh.Flush()
     AssertEq(WfRecs(wh, "All").Length, 1, "stop message to the startstop webhook")
     AssertEq(WfRecs(wh, "OnlyErrors").Length, 0, "stop not sent to a hook without startstop")
-    AssertEq(WfRecs(wh, "All")[1].p["embeds"][1]["title"], Emoji.Stop " Macro stopped", "stop title")
+    AssertTrue(InStr(WfRecs(wh, "All")[1].p["embeds"][1]["title"], Emoji.Stop " Macro stopped " Chr(0xB7)) = 1, "stop title")
     ; each start announces again
     wh.sent := []
     t.app.Start()
@@ -746,9 +746,8 @@ Test_Embed_StopHasUptimeAndLoops() {
     t.app.Stop("manual")
     wh.Flush()
     e := WfRecs(wh, "All")[1].p["embeds"][1]
-    AssertEq(e["title"], Emoji.Stop " Macro stopped", "stop title")
-    AssertEq(WfField(e, "Loops"), "12", "loops field")
-    AssertTrue(RegExMatch(WfField(e, "Ran for"), "^(\d+h )?(\d+m )?\d+s$"), "ran-for field: " WfField(e, "Ran for"))
+    AssertTrue(RegExMatch(e["title"], "Macro stopped . (\d+h )?(\d+m )?\d+s . manual$"), "time and reason: " e["title"])
+    AssertEq(WfField(e, "Fishing"), "12 loops", "loops")
     AssertEq(e["footer"]["text"], Brand.Footer, "footer")
 }
 
@@ -965,19 +964,18 @@ Test_Embed_StopSummaryCountsTheSession() {
     t.app.Start()
     st := t.app.state
     st.Bump("fishCaught", 1234), st.Bump("fishFailed", 66), st.Bump("sells", 3), st.Bump("fishTypesSold", 11)
+    st.Bump("fishCoins", 12480), st.Bump("biomes", 7), st.Bump("runs.craft", 2), st.Bump("falseBites", 5)
     t.app._loops := 1234
     wh.Flush()
     wh.sent := []
     t.app.Stop("manual")
     wh.Flush()
     e := WfRecs(wh, "All")[1].p["embeds"][1]
-    AssertTrue(InStr(e["description"], "Session summary"), "summary heading")
-    AssertEq(WfField(e, "Fish caught"), "1,234", "caught")
-    AssertEq(WfField(e, "Got away"), "66", "got away")
-    AssertEq(WfField(e, "Catch rate"), "95%", "catch rate")
-    AssertEq(WfField(e, "Sell trips"), "3", "sells")
-    AssertEq(WfField(e, "Fish types sold"), "11", "types sold")
-    AssertEq(WfField(e, "Rare biomes"), "", "zero rows left out")
+    ; design 2 (the owner's pick, 2026-12-23): three columns and one line
+    AssertEq(WfField(e, "Fishing"), "1,234 caught`n66 lost (95%)`n1,234 loops", "fishing")
+    AssertEq(WfField(e, "Selling"), "3 trips`n11 types`n+12,480 coins", "selling")
+    AssertEq(WfField(e, "World"), "7 biomes", "world, zero lines left out")
+    AssertEq(WfField(e, "Also"), "2 craft " Chr(0xB7) " 5 false bites", "the rest on one line")
     t.app.Start()
     AssertEq(t.app.state.stats.Count, 0, "Start resets the counters")
 }

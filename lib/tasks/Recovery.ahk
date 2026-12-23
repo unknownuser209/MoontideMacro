@@ -39,6 +39,8 @@
 ;   Disabled with Recovery.enabled=0.
 ;
 ; Run(ctx) does the first reason that applies; -> 1 if it acted, else 0.
+;   Offline (roblox.com gives no answer): nothing is closed or opened; looked
+;     at again every OfflineRetryMs, tried anyway after OfflineMaxMs.
 ;   Rejoin: link = cfg General.privateServer (SECRET: never logged, sent or
 ;     put in an error text; AHK's own Run error text contains it, so it is
 ;     never used either). Empty -> log + errors webhook once, then hold
@@ -91,6 +93,8 @@ class RecoveryTask {
     static TitlePollMs := 1000
     static Launchers := ["RobloxPlayerInstaller.exe", "RobloxPlayerLauncher.exe", "Bloxstrap.exe", "Fishstrap.exe", "Voidstrap.exe"]
     static RetryMs := 60000         ; hold after a failed/refused rejoin
+    static OfflineRetryMs := 15000  ; no internet: look again after this
+    static OfflineMaxMs := 600000   ; offline this long: try the link anyway (the check can be wrong)
     static GapMs := 120000
     static PixelTol := 30
     static AfkKey := "Space"
@@ -126,6 +130,10 @@ class RecoveryTask {
         this._closeFn := TaskEnv.Dep(deps, "close", "")
         if !IsObject(this._closeFn)
             this._closeFn := () => RecoveryTask._CloseRoblox()
+        this._netFn := TaskEnv.Dep(deps, "net", "")
+        if !IsObject(this._netFn)     ; tests with a fake Run never ask the network
+            this._netFn := IsObject(TaskEnv.Dep(deps, "run", "")) ? (() => true) : (() => RecoveryTask.Online())
+        this._offlineAt := ""
         this._discAt := ""          ; env.Now() of the last disconnect-screen read
         this._discSeen := false     ; disconnect screen seen, not yet handled
         this._discFake := false     ; that one came from Dev tools (FakeDisconnect)
@@ -260,6 +268,19 @@ class RecoveryTask {
         return (StrLen(link) > StrLen(RecoveryTask.LinkPrefix)
             && SubStr(link, 1, StrLen(RecoveryTask.LinkPrefix)) = RecoveryTask.LinkPrefix
             && !RegExMatch(link, "[\s`"<>``\\|^]"))
+    }
+
+    ; any HTTP answer from roblox.com = online
+    static Online() {
+        try {
+            w := ComObject("WinHttp.WinHttpRequest.5.1")
+            w.SetTimeouts(3000, 3000, 3000, 3000)
+            w.Open("HEAD", "https://www.roblox.com/", false)
+            w.Send()
+            return true
+        } catch Any {
+            return false
+        }
     }
 
     ; ---- Scheduler contract ------------------------------------------------
@@ -597,6 +618,19 @@ class RecoveryTask {
         ; with nothing launched after it (bug hunt 2026-11-27 review)
         if (IsObject(ctx) && ctx.ShouldStop())
             return false
+        ; offline: each launch opens a browser tab that cannot load (a tester,
+        ; 2026-12-23: 76 tabs in a 4 h outage). Wait for the internet.
+        if !(this._netFn)() {
+            if (this._offlineAt = "") {
+                this._offlineAt := now
+                env.Log("recovery: no internet - waiting for it before the rejoin")
+            }
+            if (now - this._offlineAt < RecoveryTask.OfflineMaxMs) {
+                this._holdUntil := now + RecoveryTask.OfflineRetryMs
+                return false
+            }
+        }
+        this._offlineAt := ""
         this._attempts.Push(now)
         RecoveryTask.TrayEnded := 0
         if ((this._discSeen || this._leaving || this._ghosting || this._unlock) && (this._hwndFn)()) {

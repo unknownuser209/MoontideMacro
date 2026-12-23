@@ -852,3 +852,100 @@ Test_Safety_QuestEventOwnCap() {
     } finally
         SafetyCleanup(d)
 }
+
+; A tester (2026-12-23): the game writes "1 minute of [Lucky]" (OCR:
+; "[Lucky)") and their description had no brackets - every potion use stopped.
+Test_Safety_DescIgnoresBrackets() {
+    s := SafetyNew(Map("potions", []), A_Temp "\mt_br_usage.json")
+    read := "Gives you 1 minute of [Lucky)`n(Lucky): +25% Luck"
+    AssertTrue(s.DescMatches(read, "Gives you 1 minute of Lucky"), "brackets ignored")
+    AssertTrue(s.DescMatches(read, "1 minute of [Lucky]"), "bracket read as )")
+    AssertTrue(!s.DescMatches(read, "1 minute of Speed"), "the words still count")
+}
+
+; The game's own text, read on a tester's screen 2026-12-23. A blank Lucky
+; Potion description is filled in, so daily quests work untouched.
+Test_Safety_BlankLuckyDescriptionIsFilledIn() {
+    data := Map("potions", [Map("id", "Lucky Potion", "name", "Lucky Potion", "desc", "")])
+    Config._FillPotionDescriptions(data)
+    s := SafetyNew(Map("potions", []), A_Temp "\mt_br_usage.json")
+    AssertTrue(s.DescMatches("Gives you 1 minute of [Lucky)`n(Lucky): +25% Luck", data["potions"][1]["desc"]), "Lucky reads")
+}
+
+; bracket-less matching must not turn potion I into potion II
+Test_Safety_DescBracketsKeepTheLevel() {
+    s := SafetyNew(Map("potions", []), A_Temp "\mt_br_usage.json")
+    two := "Gives you 5 minutes of [Fortune II)`n(Fortune II): +75% Luck"
+    AssertTrue(!s.DescMatches(two, "Gives you 5 minutes of [Fortune I]"), "II is not I")
+    AssertTrue(!s.DescMatches(two, "5 minutes of Fortune I"), "II is not I, no brackets")
+    AssertTrue(s.DescMatches(two, "5 minutes of Fortune II"), "II is II")
+}
+
+; the game's descriptions (Sol's RNG wiki, 2026-12-23): no potion needs typing
+Test_Safety_FilledDescriptionsAreAllDistinct() {
+    data := Config._DefPotions()
+    Config._FillPotionDescriptions(data)
+    s := PotionSafety.ForCheck(data)
+    n := 0
+    for p in data["potions"] {
+        if (p["desc"] = "")
+            continue
+        n++
+        AssertTrue(!s._caps[p["id"]].descDup, p["id"] " is distinct")
+    }
+    AssertTrue(n >= 30, "filled: " n)
+    for id in ["Speed Potion", "Fortune Potion I", "Haste Potion I"]
+        AssertTrue(s.ConfigIssue(id) = "", id " ready: " s.ConfigIssue(id))
+}
+
+; "Gives you 1 minute of" was our own advice: it would clash with Speed's
+Test_Safety_ShortTypedDescriptionIsReplaced() {
+    for typed in ["Gives you 1 minute of", "Gives you 1 minute of Lucky"] {
+        data := Config._DefPotions()
+        data["potions"][1]["desc"] := typed
+        Config._FillPotionDescriptions(data)
+        s := PotionSafety.ForCheck(data)
+        AssertEq(s.ConfigIssue("Lucky Potion"), "", typed ": Lucky ready")
+        AssertEq(s.ConfigIssue("Speed Potion"), "", typed ": Speed ready")
+    }
+}
+
+; a player's own text is never locked out by a filled one
+Test_Safety_FillNeverClashesWithTypedText() {
+    data := Config._DefPotions()
+    data["potions"][2]["desc"] := "of [Lucky]"
+    Config._FillPotionDescriptions(data)
+    s := PotionSafety.ForCheck(data)
+    AssertEq(s.ConfigIssue("Speed Potion"), "", "the typed one still works")
+}
+
+; read off the game's own Inventory, 2026-12-23 ("1 minutes" is the game's)
+Test_Safety_DescriptionsReadInGame() {
+    data := Config._DefPotions()
+    Config._FillPotionDescriptions(data)
+    got := Map()
+    for p in data["potions"]
+        got[p["id"]] := p["desc"]
+    AssertEq(got["Fortune Spoid I"], "Gives you 1 minute of [Fortune I]", "Spoid I")
+    AssertEq(got["Fortune Spoid III"], "Gives you 1 minutes of [Fortune III]", "Spoid III")
+    AssertEq(got["Red Moon Potion II"], "+200,000 Luck for Next 1 Roll", "its name is symbols no reader gets")
+}
+
+Test_Safety_DescriptionsReadInGameSecondPage() {
+    data := Config._DefPotions()
+    Config._FillPotionDescriptions(data)
+    got := Map()
+    for p in data["potions"]
+        got[p["id"]] := p["desc"]
+    for id, text in Map("Fortune Spoid II", "Gives you 1 minute of [Fortune II]"
+        , "Transcendent Potion", "INSTANT for next 20,000 rolls"
+        , "Warp Potion", "INSTANT for next 2,000 rolls"
+        , "Diver Potion", "Gives you 10 minute of [Dived]"
+        , "Gladiator Potion", "Gives you 15 minutes of [Warrior]"
+        , "Strange Potion I", "[The Chosen]: +150% Luck"
+        , "Strange Potion II", "[GODLIKE]: +250% Luck")
+        AssertEq(got[id], text, id)
+    s := PotionSafety.ForCheck(data)
+    for p in data["potions"]
+        AssertTrue(p["desc"] != "" && !s._caps[p["id"]].descDup, p["id"] " filled and distinct")
+}

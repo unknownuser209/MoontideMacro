@@ -1433,3 +1433,30 @@ Test_Fishing_PreemptInTheBiteWaitClicksAQuietButton() {
         FsClean(t.dir)
     }
 }
+
+Test_Sell_FishCoinsGained() {
+    AssertEq(SellTask.CoinGain(1000, 1500), 500, "gain")
+    AssertEq(SellTask.CoinGain(-1, 1500), 0, "no first read")
+    AssertEq(SellTask.CoinGain(1500, -1), 0, "no second read")
+    AssertEq(SellTask.CoinGain(1500, 1000), 0, "spent")
+    AssertEq(SellTask.CoinGain(1500, 9001500), 0, "a misread")
+}
+
+; Live 2026-12-20..23 (2560x1440): "Sell Fish did not read" 1956 times, the
+; sell trip repeated over and over. Native 1440p has a measured point.
+class FsNoWordIO extends FsIO {
+    FindWord(*) => ""
+}
+
+Test_Sell_UnreadDialogUsesThePointAtNative1440() {
+    t := FsMakeCfg()
+    try {
+        Screen.Reset()
+        io := FsNoWordIO()
+        task := SellTask(t.cfg, SchedState(), {io: io, log: (*) => 0})
+        b := t.cfg.Data("coords")["sell"]["dialog"]["b"]
+        AssertTrue(task._Dialog(SchedCtx()), "opened by the point")
+        AssertEq(io.Count("click@" b[1] "," b[2]), 1, "clicked Sell Fish")
+    } finally
+        FsClean(t.dir)
+}

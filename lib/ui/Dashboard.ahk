@@ -2149,6 +2149,8 @@ class Dashboard {
                 b.ctrl.Value := v ? 1 : 0
             else if (b.kind = "app")               ; clip app dropdown: by id
                 b.ctrl.Choose(Clip.AppIndex(v))
+            else if (b.kind = "pick")              ; Memory Match reward kind
+                b.ctrl.Choose(v = "first" ? 1 : v = "skip" ? 3 : 2)
             else if (b.kind = "rarity")
                 b.ctrl.Value := Auras.Format(Auras.MinRarity(this.cfg))
             else
@@ -2172,6 +2174,8 @@ class Dashboard {
                     this.cfg.Set(b.key, v)
                 case "str":
                     this.cfg.Set(b.key, Trim(b.ctrl.Value))
+                case "pick":
+                    this.cfg.Set(b.key, Dashboard.MatchPicks[b.ctrl.Value ? b.ctrl.Value : 2])
                 case "app":
                     this.cfg.Set(b.key, Clip.Apps[Max(1, b.ctrl.Value)].id)
                 case "rarity":             ; "100m" / "1b" / "1,000,000" -> integer
@@ -5978,6 +5982,13 @@ class Dashboard {
         ; a rolled aura the game puts on by itself (2026-11-29: its effects lag)
         this._BoolField(632, 422, "Take off rolled auras (less lag)", "Auras.unequipRolled", 0, 364
             , "When the game puts on an aura you just rolled, the macro takes it off between tasks, so its effects do not lag the game. Needs the Aura Storage steps calibrated.")
+        this._Panel(204, 500, 808, 120, "Memory Match rewards")
+        for i, r in Dashboard.MatchKinds {
+            x := 220 + Mod(i - 1, 2) * 396, y := 532 + (i - 1) // 2 * 36
+            Theme.Label(g, "x" x " y" y + 4 " w190 h20", r[2], "body", Theme.CardBg)
+            c := Theme.Dropdown(g, x + 196, y, 150, Dashboard._Tr(Dashboard.MatchPickLabels))
+            this._Bind("pick", "MemoryMatch." r[1], "normal", c)
+        }
         p.load := ObjBindMethod(this, "_ObbyMemoryLoad")
         p.validate := ObjBindMethod(this, "_ObbyMemoryCheck")
         this._SaveBar(p)
@@ -6023,12 +6034,18 @@ class Dashboard {
         return ""
     }
 
+    ; Memory Match's reward kinds and what each dropdown line stores
+    static MatchKinds := [["rare", "Rare x1 (Void Coin, runes)"], ["coins", "Coins"]
+        , ["fortune", "Potions x5 - x25"], ["lucky", "Potions x100 / x200"]]
+    static MatchPicks := ["first", "normal", "skip"]
+    static MatchPickLabels := ["Go for it first", "Normal", "Skip"]
+
     ; ---- page: Stats (Home) -----------------------------------------------------
 
     ; [key, label] rows of the Today / This run panels. Keys are DailyStats
     ; counters or DailyStats.Derived values (reelRate, fishPerHour, uptimeText).
     static StatRows := [["fishCaught", "Fish caught"], ["fishFailed", "Fish missed"], ["reelRate", "Reel success"]
-        , ["fishPerHour", "Fish per hour"], ["sells", "Sell trips"], ["biomes", "Biomes seen"], ["rareBiomes", "Rare biomes"]
+        , ["fishPerHour", "Fish per hour"], ["sells", "Sell trips"], ["fishCoins", "Fish coins"], ["biomes", "Biomes seen"], ["rareBiomes", "Rare biomes"]
         , ["rareAuras", "Rare auras"], ["rejoins", "Rejoins"]
         , ["uptimeText", "Uptime"]]
     ; the Check & help summary, by which counts are 1 (I18n.F with ok, warnings, problems)

@@ -193,6 +193,11 @@ class LogBundle {
             if FileExist(tracePath)
                 try FileCopy(tracePath, stage "\reel_trace.log", 1)
 
+            ; which potions each biome pops and their descriptions (no secrets)
+            for f in ["biomes.json", "potions.json"]
+                if FileExist(root "\data\" f)
+                    try LogBundle._Put(stage "\" f, LogBundle.ScrubText(FileRead(root "\data\" f, "UTF-8"), secrets, user))
+
             report := String(o("report", ""))
             LogBundle._Put(stage "\setup_check.txt", report != "" ? LogBundle.ScrubText(report, secrets, user)
                 : "(the setup check was not run)`r`n")

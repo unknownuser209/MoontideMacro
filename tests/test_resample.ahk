@@ -493,3 +493,23 @@ Test_MatchVision_GreenOfBothGameVersions() {
     for c in [0x212121, 0x3E3E3E, 0x444444, 0x767676, 0x453A3E, 0xFFFFFF, 0xF2E6C8, 0x2F6B3A, 0x9AE5FF]
         AssertTrue(!MatchVision.IsGreen(c), Format("{:06X} is not", c))
 }
+
+; The reward kind comes from the amount's width: it is the same at every size
+; (screen px were compared with 1440p widths, 2026-12-23).
+Test_Resample_MemoryMatchKindAtEverySize() {
+    AssertEq(RsMatchKinds(1920, 1080), RsMatchKinds(2560, 1440), "1080p")
+    AssertEq(RsMatchKinds(1280, 720), RsMatchKinds(2560, 1440), "720p")
+}
+
+RsMatchKinds(cw, ch) {
+    out := ""
+    try {
+        RsAt(cw, ch)
+        v := MatchVision(RsMapGrab(MatchFileGrab(RsFrame("mm_end", cw / 2560))))
+        Loop 20
+            if (v.State(A_Index) = "open")
+                out .= MatchLogic.Category("w" MemoryMatchTask._DesignW(v.Sig(A_Index).width) "#1") " "
+    } finally
+        Screen.Reset()
+    return out
+}

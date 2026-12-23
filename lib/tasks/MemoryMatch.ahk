@@ -385,6 +385,10 @@ class MemoryMatchTask {
             if !this._Play(cctx, won, ctx) || cctx.ShouldStop()
                 return 0                    ; finally: retry in RetryMin (the button tells the rest)
             played := true
+            ; the whole board is shown now: a picture of each reward
+            shot := HasMethod(env.io, "Shot") ? env.io.Shot() : ""
+            if (shot != "")
+                env.Log("memory match: the finished board saved to " shot)
             this._Close(cctx)
             this._Write(MemoryMatchTask.CooldownHours * 3600, true)
         } catch as err {
@@ -744,9 +748,22 @@ class MemoryMatchTask {
     _KeyOf(sig) {
         for n, s in this._sigs
             if MatchVision.Same(s, sig)
-                return "w" s.width "#" n
+                return "w" MemoryMatchTask._DesignW(s.width) "#" n
         this._sigs.Push(sig)
-        return "w" sig.width "#" this._sigs.Length
+        return "w" MemoryMatchTask._DesignW(sig.width) "#" this._sigs.Length
+    }
+
+    ; The amount's width in 1440p design px: Sig measures screen px, so below
+    ; 1440p every reward read one kind too low (coins as x100 potions).
+    static _DesignW(w) => Screen.IsIdentity() ? w : Round(w / Screen.s)
+
+    ; MemoryMatch.rare / fortune / lucky / coins: "first" | "normal" | "skip"
+    _Prefs() {
+        m := Map()
+        if IsObject(this._env.cfg)
+            for c in ["rare", "fortune", "lucky", "coins"]
+                m[c] := String(this._env.cfg.Get("MemoryMatch." c, "normal"))
+        return m
     }
 
     ; Plays the round. ctx: the round's (CleanupCtx: a preempt does not end
@@ -757,6 +774,7 @@ class MemoryMatchTask {
     _Play(ctx, won, raw := "") {
         env := this._env
         board := MatchLogic.NewBoard(20)
+        prefs := this._Prefs()
         turns := MemoryMatchTask.Turns
         extra := 0, noflip := 0
         while (turns > 0 && !ctx.ShouldStop()) {
@@ -764,7 +782,7 @@ class MemoryMatchTask {
                 env.Log("memory match: the board is gone mid-round; stopping")
                 return false
             }
-            a := MatchLogic.First(board, turns)
+            a := MatchLogic.First(board, turns, prefs)
             if !a
                 break
             ka := this._Flip(ctx, board, a)
@@ -786,7 +804,7 @@ class MemoryMatchTask {
                 env.Log("memory match: tile " a " was already matched; picking again")
                 continue
             }
-            b := MatchLogic.Second(board, a, turns)
+            b := MatchLogic.Second(board, a, turns, prefs)
             if !b
                 break
             kb := this._Flip(ctx, board, b)
@@ -799,7 +817,7 @@ class MemoryMatchTask {
                     dead := true
                     break
                 }
-                b := MatchLogic.Second(board, a, turns)
+                b := MatchLogic.Second(board, a, turns, prefs)
                 if !b {
                     dead := true
                     break

@@ -285,6 +285,8 @@ class Config {
         mm := Config._CIMap()
         mm["enabled"] := "0"
         mm["route"] := "memory_match" ; routes.json route that walks to the game
+        for c in ["rare", "fortune", "lucky", "coins"]
+            mm[c] := "normal"         ; first | normal | skip (MatchLogic.Category)
         d["MemoryMatch"] := mm
         ; Aura swaps (ObbyTask's storage swap: Sailor for the obby, putting
         ; the aura from before back).
@@ -737,24 +739,79 @@ class Config {
 
     ; ---- built-in data defaults (must match shipped data\*.json) -----------
 
-    ; Inventory text verified for the 2026-12-01 Dreamspace misses. Updaters
-    ; keep the player's potions.json, so repair old blanks in memory as well.
+    ; The game's inventory descriptions (Sol's RNG wiki item quotes,
+    ; 2026-12-23; Bound and Rose 2026-12-01 / 12-15). Updaters keep the
+    ; player's potions.json, so blanks are filled in memory.
+    static _PotionTexts() {
+        static texts := ""
+        if IsObject(texts)
+            return texts
+        texts := Map()
+        timed := (name, time, buff) => texts[name] := "Gives you " time " of [" buff "]"
+        for p in [["Lucky Potion", "Lucky"], ["Speed Potion", "Quick Roll"]]
+            timed(p[1], "1 minute", p[2]), timed(p[1] " L", "5 minutes", p[2]), timed(p[1] " XL", "10 minutes", p[2])
+        for level in ["I", "II", "III"]
+            timed("Fortune Potion " level, "5 minutes", "Fortune " level)
+                , timed("Haste Potion " level, "5 minutes", "Haste " level)
+        timed("Huge Fortune Potion I", "1 hour", "Fortune I")
+        for p in [["Zombie Potion", "Undying"], ["Rage Potion", "Raged"]
+            , ["Jewelry Potion", "Brilliant"]]
+            timed(p[1], "10 minutes", p[2])
+        timed("Raid Potion", "15 minutes", "RaidPotionBuff")
+        ; read in game 2026-12-23; "1 minutes" is the game's own
+        timed("Fortune Spoid I", "1 minute", "Fortune I")
+        timed("Fortune Spoid III", "1 minutes", "Fortune III")
+        texts["Red Moon Potion II"] := "+200,000 Luck for Next 1 Roll"
+        texts["Mixed Potion"] := "Gives you 3 minutes of [Lucky] and [Quick Roll]"
+        texts["Potion of Bound"] := "Gives you [Binding]"
+        texts["Heavenly Potion"] := "Gives you [Heavenly]`n[Heavenly]: +150,000 Luck"
+        texts["Oblivion Potion"] := "Gives you [Oblivion] status"
+        texts["Godlike Potion"] := "Gives you [Deification]"
+        texts["Popping Potion"] := "Gives you [Popping Blessing]"
+        texts["Void Heart"] := "Gives you [Shattered Heart]"
+        texts["Potion of the Dune"] := "Gives you [Burrower's Gift] status"
+        texts["Red Moon Potion I"] := "Gives you [Fragmented Moonlight] status"
+        ; the game's own "10 minute"
+        timed("Diver Potion", "10 minute", "Dived")
+        timed("Fortune Spoid II", "1 minute", "Fortune II")
+        timed("Gladiator Potion", "15 minutes", "Warrior")
+        texts["Transcendent Potion"] := "INSTANT for next 20,000 rolls"
+        texts["Warp Potion"] := "INSTANT for next 2,000 rolls"
+        ; their names are symbols: told apart by the first effect listed
+        texts["Strange Potion I"] := "[The Chosen]: +150% Luck"
+        texts["Strange Potion II"] := "[GODLIKE]: +250% Luck"
+        texts["Miracle Rose"] := "Overcoming the Impossible"
+        return texts
+    }
+
     static _FillPotionDescriptions(data) {
         if !(data.Has("potions") && data["potions"] is Array)
             return
-        checks := Map("Potion of Bound", "Gives you [Binding]"
-            , "Heavenly Potion", "Gives you [Heavenly]`n[Heavenly]: +150,000 Luck"
-            , "Oblivion Potion", "Gives you [Oblivion] status"
-            , "Godlike Potion", "Gives you [Deification]"
-            , "Miracle Rose", "Overcoming the Impossible")
+        texts := Config._PotionTexts()
+        ; what the player typed stays; a filled text never clashes with it
+        ; (the safety would refuse both). Lucky's short forms are ours.
+        typed := [], blanks := []
         for p in data["potions"] {
             if !(p is Map && p.Has("name") && p["name"] is String)
                 continue
+            desc := (p.Has("desc") && p["desc"] is String) ? Trim(p["desc"], " `t`r`n") : ""
             name := Trim(p["name"])
-            if !checks.Has(name) || (p.Has("id") && !(p["id"] is String && Trim(p["id"]) == name))
+            if (name == "Lucky Potion" && RegExMatch(desc, "i)^gives you 1 minute of( \[?lucky\]?)?$"))
+                desc := ""
+            else if (p.Has("desc") && !(p["desc"] is String))
                 continue
-            if (!p.Has("desc") || (p["desc"] is String && Trim(p["desc"], " `t`r`n") = ""))
-                p["desc"] := checks[name]
+            if (desc != "")
+                typed.Push(PotionSafety.Canon(desc))
+            else if texts.Has(name) && !(p.Has("id") && !(p["id"] is String && Trim(p["id"]) == name))
+                blanks.Push(p)
+        }
+        for p in blanks {
+            text := texts[Trim(p["name"])], c := PotionSafety.Canon(text), clash := false
+            for t in typed
+                if InStr(c, t, true) || InStr(t, c, true)
+                    clash := true
+            if !clash
+                p["desc"] := text
         }
     }
 

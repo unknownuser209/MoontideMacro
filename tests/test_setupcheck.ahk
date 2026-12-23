@@ -410,3 +410,40 @@ Test_SetupCheck_ManyOldRobloxLogs() {
     res := SetupCheck.Run(ScGoodCfg(), ScProbes(Map("logCount", () => ScThrow())))
     AssertEq(ScFind(res, "logcount"), "", "an unreadable folder: no row, no throw")
 }
+
+; "Im also worried if I get rare biome my potions will not auto pop" (2026-12-23)
+ScPotionCfg(biomes, desc := "Gives you 1 minute of") {
+    cfg := ScGoodCfg()
+    pots := Map("potions", [Map("id", "Lucky Potion", "name", "Lucky Potion", "desc", desc, "locked", 0
+        , "perBiome", 1, "perDay", 3, "perRun", 3)
+        , Map("id", "Speed Potion", "name", "Speed Potion", "desc", "", "locked", 0, "perBiome", 1, "perDay", 3, "perRun", 3)])
+    cfg.DefineProp("Data", {Call: (self, n) => n = "potions" ? pots : n = "biomes" ? Map("biomes", biomes) : Map()})
+    return cfg
+}
+
+ScBiome(name, ids*) {
+    list := []
+    for id in ids
+        list.Push(Map("id", id, "qty", 1))
+    return Map("name", name, "rare", 1, "potions", list)
+}
+
+Test_SetupCheck_PotionsNoneSet() {
+    r := ScFind(SetupCheck.Run(ScPotionCfg([ScBiome("GLITCHED")]), ScProbes()), "potions")
+    AssertEq(r.level, "info", "not using potions is no problem")
+    AssertTrue(InStr(r.detail, "pops nothing"), r.detail)
+}
+
+Test_SetupCheck_PotionsReady() {
+    r := ScFind(SetupCheck.Run(ScPotionCfg([ScBiome("GLITCHED", "Lucky Potion")]), ScProbes()), "potions")
+    AssertEq(r.level, "ok", r.detail)
+}
+
+Test_SetupCheck_PotionsProblemsNamed() {
+    res := SetupCheck.Run(ScPotionCfg([ScBiome("GLITCHED", "Speed Potion"), ScBiome("DREAMSPACE")]), ScProbes())
+    r := ScFind(res, "potions")
+    AssertEq(r.level, "warn", r.detail)
+    AssertTrue(InStr(r.detail, "GLITCHED: Speed Potion (no description)"), r.detail)
+    AssertTrue(InStr(r.detail, "no potion set for DREAMSPACE"), r.detail)
+    AssertTrue(r.fix != "", "says what to do")
+}

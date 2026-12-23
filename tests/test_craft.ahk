@@ -2400,3 +2400,41 @@ Test_Craft_GearNeedsTargetAndWalk() {
     m2.t.Run(SchedCtx())
     AssertEq(m2.io.Count("down e"), 0, "no walk recorded: nothing pressed")
 }
+
+; 2026-12-23: the owner woke with ~5000 extra Lucky Potions after 4 buys of
+; 250 (4 x 1250: the box's own "1" stayed in front of the typed number). The
+; box is read before Confirm. qtyPt 300,100: it reads "180,72,240,56".
+CrQtyRun(reads) {
+    m := CrMake(Map("pots", ["Lucky Potion"], "gets", Map("Craft.qty_lucky_potion", 250)
+        , "ocr", Map("180,72,240,56", reads)))
+    m.bought := m.t.Run(SchedCtx())
+    return m
+}
+
+Test_Craft_QtyReadWrongIsTypedAgain() {
+    m := CrQtyRun(["1250", "250"])
+    AssertEq(m.bought, 1, "bought")
+    AssertEq(m.io.Count("type 250"), 2, "typed again")
+    AssertEq(m.wh.Count("errors"), 0, "no error")
+}
+
+Test_Craft_QtyKeptLeadingOneIsDeleted() {
+    m := CrQtyRun(["1250", "1250", "250"])
+    AssertEq(m.bought, 1, "bought")
+    AssertTrue(m.io.Idx("down Delete") > m.io.Idx("down Home"), "the leading 1 deleted")
+}
+
+Test_Craft_QtyStillTooBigIsNotBought() {
+    m := CrQtyRun("1250")
+    AssertEq(m.bought, 0, "not bought")
+    AssertEq(m.io.Idx("move 400,100"), 0, "Confirm never clicked")
+    AssertEq(m.wh.Count("errors"), 1, "reported")
+    AssertTrue(m.io.Idx("move 1500,100") > 0, "purchase window closed")
+}
+
+Test_Craft_QtyUnreadableStillBuys() {
+    for reads in ["", "Quantity", "25"] {
+        m := CrQtyRun(reads)
+        AssertEq(m.bought, 1, "'" reads "': bought as before")
+    }
+}

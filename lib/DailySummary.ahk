@@ -42,6 +42,7 @@ class DailySummary {
             , DailySummary._F("Fish missed", n("fishFailed"))
             , DailySummary._F("Reel success", dv["reelRate"] = "" ? "n/a" : dv["reelRate"] "%")
             , DailySummary._F("Sell trips", n("sells"))
+            , DailySummary._F("Fish coins", n("fishCoins"))
             , DailySummary._F("Biomes seen", n("biomes"))
             , DailySummary._F("Rare biomes", n("rareBiomes"))
             , DailySummary._F("Rare auras", n("rareAuras"))

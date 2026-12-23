@@ -831,3 +831,32 @@ Test_Recovery_Rejoin_F11DidNotHelpIsTriedOnce() {
     AssertEq(rig.io.Count("d:F11"), 1, "F11 once only (a second would toggle back)")
     AssertTrue(InStr(rig.AllText(), "still not fullscreen"), "logged")
 }
+
+; A tester (2026-12-23): the internet was out for 4 h and the link was
+; opened 76 times, each time a new browser tab, until the PC crawled.
+Test_Recovery_NoInternetOpensNothing() {
+    rig := RcRig()
+    rig.win := false
+    online := {v: false}
+    rig.task._netFn := () => online.v
+    AssertEq(rig.task.CanRun(rig.state), true, "can run")
+    AssertEq(rig.task.Run(rig.Ctx()), 0, "waits")
+    AssertEq(rig.runs.Length, 0, "no link opened offline")
+    AssertEq(rig.task.CanRun(rig.state), false, "holds a moment")
+    online.v := true
+    rig.clock.t += RecoveryTask.OfflineRetryMs
+    AssertEq(rig.task.CanRun(rig.state), true, "looks again soon")
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "rejoined once online")
+    AssertEq(rig.runs.Length, 1, "one launch")
+}
+
+; the check itself can be wrong (proxy, firewall): it never blocks for good
+Test_Recovery_NoInternetStillTriesAfterAWhile() {
+    rig := RcRig()
+    rig.win := false
+    rig.task._netFn := () => false
+    AssertEq(rig.task.Run(rig.Ctx()), 0, "waits")
+    rig.clock.t += RecoveryTask.OfflineMaxMs
+    rig.task.Run(rig.Ctx())
+    AssertEq(rig.runs.Length, 1, "tried anyway")
+}
