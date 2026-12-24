@@ -2438,3 +2438,10 @@ Test_Craft_QtyUnreadableStillBuys() {
         AssertEq(m.bought, 1, "'" reads "': bought as before")
     }
 }
+
+; an unread box buys as before, so a 9 read as g turned the check off
+Test_Craft_QtyBoxReadsTheGamesNine() {
+    plan := {qtyPt: {x: 0, y: 0}}
+    o := {base: CraftTask.Prototype, _env: {ocrFn: (*) => "gg9"}}
+    AssertEq(o._QtyRead(plan), 999, "999")
+}

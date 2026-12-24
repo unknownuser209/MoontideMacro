@@ -501,6 +501,11 @@ class SellTask {
             return -1
         tOpen := A_TickCount - tOpen
         coins := this._Coins()
+        ; live 2026-12-23: 9 of 9 trips read nothing; keep one screen to see why
+        if (coins < 0 && this.deps.HasOwnProp("grab") && !this.HasOwnProp("_coinShot") && HasMethod(io, "Shot")) {
+            this._coinShot := io.Shot()
+            d.log.Call("sell: the fish coin balance did not read; screen saved to " this._coinShot)
+        }
         sold := 0
         ph := [0, 0, 0, 0, 0]          ; per fish type: grid, clicks, popup, close, after (ms)
         p0 := A_TickCount              ; maxRounds 0: no round, the log line below still reads it

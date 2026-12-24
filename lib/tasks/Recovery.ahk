@@ -140,6 +140,7 @@ class RecoveryTask {
         this._ghostTold := false    ; the ghost server webhook was sent for this ghost
         this._state := ""
         this._seen := false
+        this._stuckHold := 0        ; a failed stuck reset: not again before this
         this._lastObs := 0
         this._lastLoops := 0
         this._lastStamp := 0
@@ -165,6 +166,7 @@ class RecoveryTask {
         this._discSeen := false, this._discFake := false, this._discAt := ""
         this._unlock := false, this._ghostTold := false
         this._attempts := [], this._holdUntil := 0, this._limitTold := false
+        this._offlineAt := "", this._stuckHold := 0
     }
 
     ; App, on a join seen live: a fresh client, so a disconnect screen seen
@@ -174,6 +176,7 @@ class RecoveryTask {
             this._env.Log("recovery: Roblox joined a server: the disconnect seen before is over")
         this._discSeen := false, this._discFake := false, this._discAt := ""
         this._unlock := false
+        this._offlineAt := ""        ; a join: the internet is back
     }
 
     ; App, after task after task was skipped because the mouse stayed locked
@@ -260,11 +263,21 @@ class RecoveryTask {
     _Link() {
         env := this._env
         v := IsObject(env.cfg) ? env.cfg.Get("General.privateServer", "") : ""
-        return Trim(String(v))
+        return RecoveryTask.FixLink(v)
     }
 
     ; Pure: is this link acceptable to hand to Run()?
+    ; The Settings tab takes any text. A link copied without "https://" or
+    ; "www." (or in <> from Discord) is completed; anything else stays as typed.
+    static FixLink(link) {
+        link := Trim(String(link), " `t`r`n<>")
+        if RegExMatch(link, "i)^(?:https://)?(?:www\.)?roblox\.com/(.*)$", &m)
+            return RecoveryTask.LinkPrefix m[1]
+        return link
+    }
+
     static LinkOk(link) {
+        link := RecoveryTask.FixLink(link)
         return (StrLen(link) > StrLen(RecoveryTask.LinkPrefix)
             && SubStr(link, 1, StrLen(RecoveryTask.LinkPrefix)) = RecoveryTask.LinkPrefix
             && !RegExMatch(link, "[\s`"<>``\\|^]"))
@@ -312,7 +325,7 @@ class RecoveryTask {
             }
             return now >= this._holdUntil
         }
-        if (now >= this._holdUntil && this._Stuck(state, now))
+        if (now >= this._holdUntil && now >= this._stuckHold && this._Stuck(state, now))
             return true
         return this._AfkDue(now)
     }
@@ -355,13 +368,16 @@ class RecoveryTask {
             }
             return ok ? 1 : 0
         }
-        if (IsObject(state) && this._Stuck(state, now)) {
+        if (IsObject(state) && now >= this._stuckHold && this._Stuck(state, now)) {
             msg := "no fishing progress for " this._Cfg("stuckMin", 10) " min: reset to spawn"
             env.Log("recovery: " msg)
             if !this._FocusOk()
                 return 0
             if !Input.ResetToSpawn(ctx, env.io) {
                 env.Log("recovery: stuck reset aborted")
+                ; a reset that fails (shift lock stuck) took every turn from fishing
+                if !(IsObject(ctx) && ctx.ShouldStop())
+                    this._stuckHold := env.Now() + RecoveryTask.RetryMs
                 return 0
             }
             env.Report("errors", "Recovery: stuck", msg)

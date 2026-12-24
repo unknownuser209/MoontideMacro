@@ -243,22 +243,28 @@ class PotionsTask {
     ; O o -> 0, T I l | i -> 1, S s -> 5, B -> 8 ("xT2" -> "12"). Without the
     ; prefix at least one real digit is required ("Oil" / "SOS" stay text).
     ; G is NOT mapped (recon read a 4 as G, a 6 as G too): unreadable.
+    ; A small g is the game's 9 (tester 2026-12-23: 73294 read as 'x 732 g 4'),
+    ; taken only after the x prefix.
     ; Anything else is returned trimmed and unchanged (PotionSafety rejects
     ; it -> no click).
     static ParseCount(s) {
         t := Trim(String(s), " `t`r`n")
+        ; the tile's edge can read as a bracket before the count: '(73294'
+        if RegExMatch(t, "^[\(\[\{]\s*([xX\x{00D7}]?\s*\d.*)$", &b)
+            t := b[1]
         ; spaces / dots / dashes between digits are dropped (the white-ink
         ; read lays glyphs apart: 'x 54-1', 'x 112B 42'); commas stay
         ; (ambiguous: Plan rejects them)
-        t := RegExReplace(t, "(?<=[0-9OoTIl|iSsB])[\s.\-]+(?=[0-9OoTIl|iSsB])", "")
-        if RegExMatch(t, "^([xX\x{00D7}]?)\s*([0-9OoTIl|iSsB]+)$", &m) {
-            if (m[1] = "" && !RegExMatch(m[2], "\d"))
+        t := RegExReplace(t, "(?<=[0-9OoTIl|iSsBg])[\s.\-]+(?=[0-9OoTIl|iSsBg])", "")
+        if RegExMatch(t, "^([xX\x{00D7}]?)\s*([0-9OoTIl|iSsBg]+)$", &m) {
+            if (m[1] = "" && (!RegExMatch(m[2], "\d") || InStr(m[2], "g", true)))
                 return t
             d := m[2]
             d := RegExReplace(d, "[Oo]", "0")
             d := RegExReplace(d, "[TIl|i]", "1")
             d := RegExReplace(d, "[Ss]", "5")
             d := StrReplace(d, "B", "8", true)
+            d := StrReplace(d, "g", "9", true)
             if RegExMatch(d, "^\d{1,9}$")
                 return d
         }

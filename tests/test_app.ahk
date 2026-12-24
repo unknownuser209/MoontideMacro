@@ -1123,3 +1123,17 @@ Test_App_ObbyHoldsTheIslandTasks() {
     for name in ["recovery", "potions"]
         AssertTrue(!ObbyTask.HoldsName(name), name " still interrupts an obby")
 }
+
+; a PC that runs for days: old screenshots are cleared while the macro runs, not
+; only when it starts and closes
+Test_App_ServiceTickClearsOldScreenshots() {
+    t := AppTestMake()
+    old := A_Temp "\vesper_shot_19990101_000000_" A_TickCount ".png"
+    FileAppend("x", old)
+    FileSetTime("19990101000000", old, "M")
+    try {
+        t.app.ServiceTick()
+        AssertTrue(!FileExist(old), "the old screenshot is gone")
+    } finally
+        try FileDelete(old)
+}

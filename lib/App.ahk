@@ -253,7 +253,7 @@ class App {
         this._wizLang := ""          ; a language picked in the setup wizard (restart on close)
         this._whatsNew := ""
         this._stopSerial := 0                      ; a Stop cancels a Start that's waiting on Roblox
-        this._svc := Map("sched", 0, "sum", 0, "save", 0, "stats", 0, "hist", 0)
+        this._svc := Map("sched", 0, "sum", 0, "save", 0, "stats", 0, "hist", 0, "shots", -3600000)
         this._svcErr := Map()
         this.state := App._Dep(d, "state", "")
         if !IsObject(this.state)
@@ -3333,6 +3333,11 @@ class App {
             this._svc["save"] := now
             if IsObject(this.daily)
                 this._ServiceStep("stats save", () => this.daily.Save())
+        }
+        ; a PC that runs for days (24/7): not only at boot and exit
+        if (now - this._svc["shots"] >= 3600000) {
+            this._svc["shots"] := now
+            this._ServiceStep("old screenshots", () => Screenshot.Cleanup())
         }
         if (now - this._svc["stats"] >= 3000) {
             this._svc["stats"] := now

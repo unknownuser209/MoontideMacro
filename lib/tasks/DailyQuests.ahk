@@ -66,13 +66,13 @@ class DailyQuestsTask {
     ; "0/10" on it is too small to read): white fill from BarX0, the count
     ; text drawn over TextX0..TextX1 (real frame daily_quests_buy_reroll_1440)
     ; the count in the game font reads 'IO' / 'l0' for 10 (live 2026-11-18)
-    static UseRe := "i)^\s*use\s+([0-9IlOo|]{1,3})\s+(.+?)\s*$"
+    static UseRe := "i)^\s*use\s+([0-9IlOo|g]{1,3})\s+(.+?)\s*$"
     ; 'IO' / 'l0' / '1O' -> 10; "" when it holds no digit at all (a word)
     static Count(s) {
         s := String(s)
-        if !RegExMatch(s, "[0-9]") && !RegExMatch(s, "^[IlOo|]*[Il|][IlOo|]*$")
+        if !RegExMatch(s, "[0-9]") && !RegExMatch(s, "^[IlOo|g]*[Il|g][IlOo|g]*$")
             return ""
-        s := RegExReplace(RegExReplace(s, "[Il|]", "1"), "[Oo]", "0")
+        s := StrReplace(RegExReplace(RegExReplace(s, "[Il|]", "1"), "[Oo]", "0"), "g", "9", true)
         return RegExMatch(s, "^\d+$") ? Integer(s) : ""
     }
     static BarX0 := 1068, BarX1 := 1875, BarDy := 34

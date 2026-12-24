@@ -1781,9 +1781,9 @@ class CraftTask {
         pt := plan.qtyPt, b := CraftTask.QtyBox
         t := Screen.WithMode("C", () => (this._env.ocrFn)(pt.x + b.dx, pt.y + b.dy, b.w, b.h, b.scale))
         t := RegExReplace(String(t), "[\s,.]")
-        if !RegExMatch(t, "^[0-9OoIl|]{1,7}$") || !RegExMatch(t, "\d")
+        if !RegExMatch(t, "^[0-9OoIl|g]{1,7}$") || !RegExMatch(t, "\d")
             return -1
-        return Integer(RegExReplace(RegExReplace(t, "[Oo]", "0"), "[Il|]", "1"))
+        return Integer(StrReplace(RegExReplace(RegExReplace(t, "[Oo]", "0"), "[Il|]", "1"), "g", "9", true))
     }
 
     ; 2026-12-23: ~5000 extra Lucky Potions after 4 buys of 250, so the box

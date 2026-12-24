@@ -359,9 +359,10 @@ class MerchantTask {
     ; "Stock Left: 10" -> 10, or "" when unreadable. The font's 1 and 0 read
     ; as I and O ("Stock Left: IO").
     static Stock(text) {
-        if !RegExMatch(String(text), "i)left\W*([0-9oOiIl|]+)", &m)
+        if !RegExMatch(String(text), "i)left\W*([0-9oOiIl|g]+)", &m)
             return ""
         d := RegExReplace(RegExReplace(m[1], "[oO]", "0"), "[iIl|]", "1")
+        d := StrReplace(d, "g", "9", true)     ; the game's 9
         return Integer(d)
     }
 

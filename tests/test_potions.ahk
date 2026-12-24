@@ -2208,3 +2208,29 @@ Test_Pt_MiracleRoseIsListed() {
     Config._FillPotionDescriptions(blank)
     AssertEq(blank["potions"][1]["desc"], "Overcoming the Impossible", "filled into a file without it")
 }
+
+; a tester 2026-12-23, v2.2.3: 73294 read as 'x 732 g 4' twice, the use was
+; reported unverified and every potion stopped
+Test_Potions_CountReadsTheGamesNineAsG() {
+    AssertEq(PotionsTask.ParseCount("x 732 g 4"), "73294", "g -> 9 after the x")
+    AssertEq(PotionsTask.ParseCount("g125"), "g125", "no x prefix: text")
+    AssertEq(PotionsTask.ParseCount("x9125G"), "x9125G", "capital G stays unreadable")
+}
+
+; the same 9-read-as-g in the other counts the macro takes from the screen
+Test_Potions_SmallGIsNineInOtherCounts() {
+    AssertEq(MerchantTask.Stock("Stock Left: Ig"), 19, "merchant stock")
+    AssertEq(DailyQuestsTask.Count("g"), 9, "quest uses")
+    AssertEq(DailyQuestsTask.Count("lg"), 19, "quest uses, two digits")
+    AssertTrue(RegExMatch("Use g Lucky Potion", DailyQuestsTask.UseRe), "the quest row matches")
+    AssertEq(DailyQuestsTask.Count("to"), "", "a word is still a word")
+    AssertEq(MemoryMatchTask.ParseCooldown("lgm 5s"), 19 * 60 + 5, "cooldown")
+}
+
+; a tester's after-read '(73294': the edge of the tile read as a bracket, so the
+; count check failed
+Test_Potions_CountDropsALeadingBracket() {
+    AssertEq(PotionsTask.ParseCount("(73294"), "73294", "bracket before the number")
+    AssertEq(PotionsTask.ParseCount("[x 12"), "12", "bracket before the x")
+    AssertEq(PotionsTask.ParseCount("(abc"), "(abc", "no number: left as read")
+}

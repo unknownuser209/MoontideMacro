@@ -860,3 +860,52 @@ Test_Recovery_NoInternetStillTriesAfterAWhile() {
     rig.task.Run(rig.Ctx())
     AssertEq(rig.runs.Length, 1, "tried anyway")
 }
+
+; a reset that fails (shift lock stuck) is not tried again at once: it took every
+; turn from fishing
+Test_Recovery_Stuck_FailedResetBacksOff() {
+    rig := RcRig()
+    rig.task.CanRun(rig.state)
+    Loop 20 {
+        rig.clock.t += 30000
+        rig.task.CanRun(rig.state)
+    }
+    rig.io.DefineProp("Wait", {call: (*) => false})
+    AssertEq(rig.task.Run(rig.Ctx()), 0, "the reset failed")
+    AssertEq(rig.task.CanRun(rig.state), false, "backs off: the other tasks get turns")
+    rig.clock.t += RecoveryTask.RetryMs
+    AssertEq(rig.task.CanRun(rig.state), true, "tried again later")
+}
+
+; the Settings tab takes any text: a link without https:// or www. was saved
+; and then refused at every rejoin
+Test_Recovery_Link_SchemeAndWwwAreAdded() {
+    full := "https://www.roblox.com/share?code=abc&type=Server"
+    for given in ["roblox.com/share?code=abc&type=Server", "www.roblox.com/share?code=abc&type=Server"
+        , "https://roblox.com/share?code=abc&type=Server", "<" full ">"] {
+        AssertTrue(RecoveryTask.LinkOk(given), "accepted: " A_Index)
+        AssertEq(RecoveryTask.FixLink(given), full, "completed: " A_Index)
+    }
+    AssertEq(RecoveryTask.FixLink("http://www.roblox.com/games/1"), "http://www.roblox.com/games/1", "http stays refused")
+    rig := RcRig("roblox.com/share?code=abc&type=Server")
+    rig.win := false
+    rig.task.CanRun(rig.state)
+    rig.task.Run(rig.Ctx())
+    AssertEq(rig.runs.Length ? rig.runs[1] : "", full, "the full link is opened")
+}
+
+; the internet was out once, then Roblox got back on its own: the next outage
+; still gets its full wait (the old start time sent the rejoin at once)
+Test_Recovery_Offline_ANewOutageWaitsAgain() {
+    rig := RcRig()
+    rig.win := false
+    net := {up: false}
+    rig.task._netFn := (*) => net.up
+    rig.task.CanRun(rig.state)
+    rig.task.Run(rig.Ctx())
+    AssertEq(rig.runs.Length, 0, "offline: waiting")
+    rig.task.OnJoin()
+    rig.clock.t += RecoveryTask.OfflineMaxMs * 3
+    rig.task.Run(rig.Ctx())
+    AssertEq(rig.runs.Length, 0, "a new outage: waiting again")
+}

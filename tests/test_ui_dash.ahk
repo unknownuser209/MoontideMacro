@@ -1911,8 +1911,8 @@ Test_Wizard_StepsSaveAndSkip() {
         AssertEq(w.Step, 4, "private server page")
         w.Ctrl("ps").Value := "not a link"
         AssertEq(w.Next(), false, "a non-Roblox link stays on the page")
-        w.Ctrl("ps").Value := "https://roblox.com/share?code=WIZCODE123&type=Server"
-        AssertEq(w.Next(), false, "a link auto-rejoin would refuse (no www.) stays on the page")
+        w.Ctrl("ps").Value := "http://www.roblox.com/share?code=WIZCODE123&type=Server"
+        AssertEq(w.Next(), false, "a link auto-rejoin would refuse (plain http) stays on the page")
         link := "https://www.roblox.com/share?code=WIZCODE123&type=Server"
         w.Ctrl("ps").Value := link
         AssertTrue(w.Next(), "a Roblox link moves on")

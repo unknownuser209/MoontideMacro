@@ -5887,6 +5887,7 @@ class Dashboard {
     _SettingsSave() {
         cur := this.cfg.Get("General.privateServer", "")
         new := this._psWipe ? "" : UiLogic.NewSecret(cur, this._psEdit.Value)
+        new := RecoveryTask.FixLink(new)
         this.cfg.Set("General.privateServer", new)
         this._psWipe := false
         this._psEdit.Value := ""
