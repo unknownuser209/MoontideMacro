@@ -525,6 +525,14 @@
     {"name": "Therma", "rarity": 0, "category": "Removed"},
     {"name": "Twilight : Viridescent Memory", "rarity": 0, "category": "Removed"},
     {"name": "Chromatic : Exotic", "rarity": 99999999, "category": "Removed"},
-    {"name": "Astral : Legendarium", "rarity": 267200000, "category": "Removed", "note": "1 in 53,440,000 in Starfall"}
+    {"name": "Astral : Legendarium", "rarity": 267200000, "category": "Removed", "note": "1 in 53,440,000 in Starfall"},
+    {"name": "Eirlys", "rarity": 279000000, "category": "Event", "note": "Christmas 2026, daytime only"},
+    {"name": "Guiding Star", "rarity": 1730000, "category": "Event", "note": "Christmas 2026, nighttime only"},
+    {"name": "Northern Dream", "rarity": 47000000, "category": "Event", "note": "Christmas 2026, nighttime only"},
+    {"name": "Wishing Star", "rarity": 650000056, "category": "Event", "note": "Christmas 2026, nighttime only"},
+    {"name": "Gifted", "rarity": 19000, "category": "Event", "note": "1 in 19,000 in Snowy, 1 in 9,500 in Aurora"},
+    {"name": "Mellow", "rarity": 880000, "category": "Event", "note": "1 in 880,000 in Snowy, 1 in 440,000 in Aurora"},
+    {"name": "Krampus", "rarity": 70000000, "category": "Event", "note": "1 in 70,000,000 in Snowy, 1 in 35,000,000 in Aurora"},
+    {"name": "Snow Spirit", "rarity": 1472001703, "category": "Event", "note": "1 in 1,472,001,703 in Snowy, 1 in 713,500,852 in Aurora"}
   ]
 }

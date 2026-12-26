@@ -96,6 +96,8 @@ class CrCfg {
         this.d := data
     }
     Get(path, default := "") => this.g.Has(path) ? this.g[path] : default
+    Set(path, value) => this.g[path] := value
+    Save() => 0
     Data(name) => this.d.Has(name) ? this.d[name] : Map()
 }
 
@@ -2444,4 +2446,61 @@ Test_Craft_QtyBoxReadsTheGamesNine() {
     plan := {qtyPt: {x: 0, y: 0}}
     o := {base: CraftTask.Prototype, _env: {ocrFn: (*) => "gg9"}}
     AssertEq(o._QtyRead(plan), 999, "999")
+}
+
+; the daily shop buy: 2 Potion of Bound, 1 Warp and 1 Heavenly once every
+; 24 h, from the bottom of the shop's list (users asked, 2026-12-26)
+CrDaily(extra := "") {
+    gets := Map("Craft.daily", 1, "Craft.enabled", 0)
+    if (extra is Map)
+        for k, v in extra
+            gets[k] := v
+    m := CrMake(Map("gets", gets, "toast", false, "pots", []))
+    io := m.io
+    m.ocr.dyn["2000,200,400,60"] := () => CrGridName(io)
+    m.t._env.linesFn := CrGridLinesFn(io)
+    return m
+}
+
+Test_Craft_DailyBuyBoundWarpHeavenlyOnce() {
+    m := CrDaily()
+    AssertTrue(m.t.BuyDue(), "due: never bought, even with the Fish shop off")
+    AssertTrue(m.t.CanRun(SchedState()), "it makes its own trip")
+    AssertEq(m.t.BuyHere(SchedCtx()), 3, "the three potions")
+    AssertEq(m.io.Count("type 2"), 1, "2 Potion of Bound")
+    AssertEq(m.io.Count("type 1"), 2, "1 Warp, 1 Heavenly")
+    AssertTrue(m.cfg.Get("Craft.dailyAt", "") != "", "the time is kept")
+    AssertEq(m.t.BuyDue(), false, "not again today")
+    AssertEq(m.t.CanRun(SchedState()), false, "no second trip")
+    m.cfg.Set("Craft.dailyAt", DateAdd(A_Now, -23, "Hours"))
+    AssertEq(m.t.BuyDue(), false, "23 h later: not yet")
+    m.cfg.Set("Craft.dailyAt", DateAdd(A_Now, -25, "Hours"))
+    AssertEq(m.t.BuyDue(), true, "25 h later: due")
+    AssertEq(CrDaily(Map("Craft.daily", 0)).t.BuyDue(), false, "off: nothing")
+}
+
+; nothing bought (the shop never opened): tried again later, not at once
+Test_Craft_DailyBuyFailedWaitsBeforeTheNextTry() {
+    m := CrDaily()
+    m.ocr.dyn["570,325,380,70"] := () => ""
+    m.t.BuyHere(SchedCtx())
+    AssertEq(m.cfg.Get("Craft.dailyAt", ""), "", "not marked bought")
+    AssertEq(m.t.BuyDue(), false, "not tried again straight away")
+    AssertEq(m.t.CanRun(SchedState()), false, "no trip straight away")
+}
+
+; live 2026-12-26: all three showed [ Sold Out ] until the shop's restock; a
+; try every 30 min would leave fishing for nothing
+Test_Craft_DailySoldOutTriesAgainAfterHours() {
+    clock := {t: 1000000}
+    m := CrMake(Map("gets", Map("Craft.daily", 1, "Craft.enabled", 0), "toast", false, "pots", [], "now", () => clock.t))
+    io := m.io
+    m.t._env.linesFn := CrGridLinesFn(io, ["Lucky Potion", "Speed Potion"])
+    logs := CrLogs(m)
+    m.t.BuyHere(SchedCtx())
+    AssertTrue(CrSaid(logs, "sold out"), "the log says why it may be")
+    clock.t += 3 * 3600000
+    AssertEq(m.t.BuyDue(), false, "3 h later: not yet")
+    clock.t += 3600000 + 1000
+    AssertEq(m.t.BuyDue(), true, "after 4 h: tried again")
 }

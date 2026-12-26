@@ -211,6 +211,8 @@ class Config {
         cr["enabled"] := "0"          ; Fish shop buys on/off: off for a new install (it spends in-game money; audit 2026-11-20). Only a NEW settings.ini gets these; a missing key still reads 1 (the code defaults), so no existing user changes
         cr["qty"] := "1"              ; units bought per potion per crafted notification (1..999)
         cr["minIntervalMin"] := "10"  ; minutes after a craft run / buy before the crafted notification is read again
+        cr["daily"] := "0"            ; 1 = once every 24 h buy 2 Potion of Bound, 1 Warp and 1 Heavenly
+        cr["dailyAt"] := ""           ; when that was last bought (written by the macro)
         cr["timer"] := "0"            ; 1 = craft on a timer (every timerMin), not after the crafted notification
         cr["timerMin"] := "10"        ; minutes between timed crafts (1..1440)
         ; Optional per-potion override: qty_<id> = number, <id> = the potion
@@ -653,6 +655,8 @@ class Config {
             result := Config.Defaults(name)
         else if (name = "quests")
             Config._DropRetiredQuests(result), Config._AddMissingQuests(result)
+        if (name = "biomes" && status = "ok")
+            Config._AddMissingBiomes(result)
         if (name = "potions" && status = "ok")
             Config._AddMissingPotions(result)
         if (name = "potions")
@@ -694,6 +698,20 @@ class Config {
     ; A potions.json from an older version lacks potions added since
     ; (Miracle Rose: 2026-12-10). Default potions missing by id are
     ; appended as in the defaults (locked, no description), in memory.
+    ; a biome the game added since the file was written (AURORA, Christmas 2026)
+    static _AddMissingBiomes(data) {
+        if !(data.Has("biomes") && data["biomes"] is Array)
+            return
+        have := Map()
+        have.CaseSense := "Off"
+        for b in data["biomes"]
+            if (b is Map && b.Has("name"))
+                have[String(b["name"])] := 1
+        for db in Config._DefBiomes()["biomes"]
+            if !have.Has(db["name"])
+                data["biomes"].Push(db)
+    }
+
     static _AddMissingPotions(data) {
         if !(data.Has("potions") && data["potions"] is Array)
             return
@@ -829,7 +847,7 @@ class Config {
     static _DefBiomes() {
         names := ["NORMAL", "WINDY", "SNOWY", "RAINY", "SAND STORM", "HELL", "STARFALL", "CORRUPTION"
             , "LOST FOREST", "NULL", "HEAVEN", "GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "RADIANT FOREST"
-            , "PUMPKIN MOON", "GRAVEYARD", "BLOOD RAIN", "EGGLAND"]
+            , "PUMPKIN MOON", "GRAVEYARD", "BLOOD RAIN", "EGGLAND", "AURORA"]
         rare := Map("GLITCHED", 1, "DREAMSPACE", 1, "CYBERSPACE", 1, "RADIANT FOREST", 1, "SINGULARITY", 1)
         list := []
         for n in names

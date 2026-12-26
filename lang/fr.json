@@ -862,5 +862,6 @@
   "Switch every": "Alterner toutes les",
   "Crafts a gear at Jake's Workshop: walks to Jake, opens it, finds your gear, presses Add Everything and Craft. Needs the jake_workshop walk (Help > Routes). With Stella's on too, they take turns.": "Crafte un équipement à l'atelier de Jake : marche jusqu'à Jake, l'ouvre, cherche votre équipement, appuie sur Add Everything et Craft. Demande le trajet jake_workshop (Aide > Trajets). Avec le chaudron de Stella activé, ils alternent.",
   "The gear's name as Jake's Workshop shows it, without the [T-I] and [Right] tags, for example Luck Glove.": "Le nom de l'équipement tel que l'atelier de Jake l'affiche, sans [T-I] ni [Right], par exemple Luck Glove.",
-  "With both Stella's cauldron and Jake's gear step on: minutes crafting potions, then as long on gears, in turn. Potions come first after Start.": "Avec le chaudron de Stella et l'étape équipement de Jake activés : ces minutes sur les potions, puis autant sur l'équipement, à tour de rôle. Les potions d'abord après Start."
+  "With both Stella's cauldron and Jake's gear step on: minutes crafting potions, then as long on gears, in turn. Potions come first after Start.": "Avec le chaudron de Stella et l'étape équipement de Jake activés : ces minutes sur les potions, puis autant sur l'équipement, à tour de rôle. Les potions d'abord après Start.",
+  "Daily: 2 Bound, 1 Warp, 1 Heavenly": "Chaque jour : 2 Bound, 1 Warp, 1 Heavenly"
 }

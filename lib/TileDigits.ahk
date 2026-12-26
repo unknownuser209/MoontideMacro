@@ -118,7 +118,42 @@ class TileDigits {
             else if (s > second)
                 second := s
         }
-        return (bs >= TileDigits.MinScore && bs - second >= TileDigits.MinMargin) ? best : ""
+        if (bs < TileDigits.MinScore)
+            return ""
+        if (bs - second >= TileDigits.MinMargin)
+            return best
+        ; 0 6 8 9 differ in a few cells only (the coin balance's 6 and 8,
+        ; the owner's screens, 2026-12-26): their closed loops tell them apart
+        return InStr("0689", best) ? TileDigits._ByHoles(m, w, p) : ""
+    }
+
+    ; two holes: 8. One: low in the glyph 6, high 9, tall 0. Else "".
+    static _ByHoles(m, w, p) {
+        gw := p.x1 - p.x0, gh := p.y1 - p.y0
+        seen := Map(), holes := []
+        Loop gw * gh {
+            i := A_Index - 1
+            if (seen.Has(i) || NumGet(m, (p.y0 + i // gw) * w + p.x0 + Mod(i, gw), "UChar"))
+                continue
+            st := [i], seen[i] := 1, n := 0, y0 := gh, y1 := 0, open := false
+            while st.Length {
+                j := st.Pop(), x := Mod(j, gw), y := j // gw, n++
+                y0 := Min(y0, y), y1 := Max(y1, y + 1)
+                if (x = 0 || y = 0 || x = gw - 1 || y = gh - 1)
+                    open := true
+                for nb in [x > 0 ? j - 1 : -1, x < gw - 1 ? j + 1 : -1, y > 0 ? j - gw : -1, y < gh - 1 ? j + gw : -1]
+                    if (nb >= 0 && !seen.Has(nb) && !NumGet(m, (p.y0 + nb // gw) * w + p.x0 + Mod(nb, gw), "UChar"))
+                        seen[nb] := 1, st.Push(nb)
+            }
+            if (!open && n >= gw)
+                holes.Push({mid: (y0 + y1) / 2 / gh, tall: (y1 - y0) / gh})
+        }
+        if (holes.Length = 2)
+            return "8"
+        if (holes.Length != 1)
+            return ""
+        h := holes[1]
+        return h.tall > 0.55 ? "0" : h.mid > 0.6 ? "6" : h.mid < 0.4 ? "9" : ""
     }
 
     ; glyph box -> "0101..." (TW x TH cells, 3 x 3 samples a cell, ink when

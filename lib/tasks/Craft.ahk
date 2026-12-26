@@ -190,6 +190,11 @@ class CraftTask {
     static NotOpened := -2    ; _ShopPhase: his Open Shop button never read, nothing bought
     static TypeSettleMs := 150
     static OpenKey := "f"
+    ; [Craft] daily: once every 24 h, from the bottom of the shop's list (users
+    ; asked, 2026-12-26). A try that buys nothing waits DailyRetryMs: sold out
+    ; lasts until the shop restocks (live 2026-12-26).
+    static DailyItems := [["Potion of Bound", 2], ["Warp Potion", 1], ["Heavenly Potion", 1]]
+    static DailyRetryMs := 14400000
     static TalkKey := "e"          ; talks to Captain Flarg (BuyHere, after the sell)
     static GuiTries := 3
     static GuiOpenMs := 900        ; first look after F
@@ -377,6 +382,7 @@ class CraftTask {
         this._cauldronDue := true    ; a cauldron visit is due: the first since Start, a notification, a cut-short visit
         this._notifyReadAt := ""     ; env.Now() of the last notify_rect read
         this._lastRunAt := ""        ; env.Now() when the last Run started or BuyHere bought
+        this._dailyTryAt := ""
         this._confirmed := 0         ; Confirm clicks in the current buy (a cut-short buy with one is not retried)
         this._toldNoNotify := false  ; "no notify_rect: nothing is bought" logged
         this._throughBy := ""        ; what counted as through the portal (logged)
@@ -473,13 +479,15 @@ class CraftTask {
 
     CanRun(state) {
         env := this._env
-        if (!this._BuyOn() && !this._CauldronOn())
+        if (!this._BuyOn() && !this._CauldronOn() && !this._DailyOn())
             return false
         if (this._aborts > 0 && env.Now() - this._abortAt < this._RetryGapMs())
             return false
         ; a latched notification's buy (or its retry), a due cauldron visit
         if (this.BuyDue() || (this._CauldronOn() && this._cauldronDue))
             return true
+        if (!this._BuyOn() && !this._CauldronOn())
+            return false                 ; only the daily buy is on, and it is not due
         if this._TimerOn() {
             ; on a timer: every timerMin from Start or the last craft, no
             ; notification read (users asked, 2026-11-29)
@@ -533,7 +541,17 @@ class CraftTask {
 
     ; Sell hook: is a Fisher buy due? Only a latched crafted notification
     ; (CanRun) makes one; Sell then buys in the same visit, once.
-    BuyDue() => this._BuyOn() && this._notified
+    BuyDue() => (this._BuyOn() && this._notified) || this._DailyDue()
+
+    _DailyOn() => (IsObject(this._env.cfg) && this._env.cfg.Get("Craft.daily", 0)) ? true : false
+    _DailyDue() {
+        if !this._DailyOn()
+            return false
+        if (this._dailyTryAt !== "" && this._env.Now() - this._dailyTryAt < CraftTask.DailyRetryMs)
+            return false
+        at := String(this._env.cfg.Get("Craft.dailyAt", ""))
+        return !RegExMatch(at, "^\d{14}$") || DateDiff(A_Now, at, "Hours") >= 24
+    }
 
     ; Buys while already standing at Captain Flarg (Sell just closed its
     ; shop): E opens his dialog again, then the same shop steps as a craft
@@ -546,6 +564,8 @@ class CraftTask {
         if !this.BuyDue()
             return 0
         plan := this._Plan()
+        if this._DailyDue()
+            this._dailyTryAt := env.Now()
         if !plan.buy
             return 0
         env.Log("craft: buying while at the Fisher (same visit as the sell)")
@@ -635,6 +655,8 @@ class CraftTask {
         ; due but cannot run (not set up: _Plan reported it) is cleared, so
         ; the task does not come back every tick for nothing
         want := this.BuyDue()
+        if this._DailyDue()
+            this._dailyTryAt := env.Now()        ; after the plan: its items are in
         if (want && !plan.buy)
             this._notified := false
         plan.buy := plan.buy && want
@@ -700,7 +722,7 @@ class CraftTask {
             env.Problem("craft:cfg", "craft: no config bound: skipped")
             return plan
         }
-        if this._BuyOn()
+        if (this._BuyOn() || this._DailyDue())
             this._PlanBuy(plan)
         this._PlanCauldron(plan)
         return plan
@@ -709,11 +731,19 @@ class CraftTask {
     _PlanBuy(plan) {
         env := this._env
         items := []
-        for name in this._Potions() {
+        wanted := []
+        if (this._BuyOn() && this._notified)
+            for name in this._Potions()
+                wanted.Push({name: name, qty: this._Qty(name), daily: false})
+        if this._DailyDue()
+            for d in CraftTask.DailyItems
+                wanted.Push({name: d[1], qty: d[2], daily: true})
+        for w in wanted {
+            name := w.name
             ; no tile recorded: placed in the shop's grid once it is open
             ; (_AutoTile); a recorded tile is tried first
             pt := env.cal.Point(Calibrate.PotionId(name))
-            items.Push({name: name, pt: IsObject(pt) ? pt : "", qty: this._Qty(name)})
+            items.Push({name: name, pt: IsObject(pt) ? pt : "", qty: w.qty, daily: w.daily})
         }
         qtyPt := env.Point("fisher_qty")
         confPt := env.Point("fisher_confirm")
@@ -1210,6 +1240,11 @@ class CraftTask {
                 return -1
             lines.Push(r.line)
             shopSeen += r.ok ? 1 : 0
+            if (r.ok && item.daily) {
+                env.cfg.Set("Craft.dailyAt", A_Now)
+                this._dailyTryAt := ""
+                try env.cfg.Save()
+            }
         }
         if !io.Wait(Lag.Ms(c["closePreMs"]), ctx)
             return -1
@@ -1698,13 +1733,18 @@ class CraftTask {
         pick := this._PickItem(ctx, plan, item)
         if !IsObject(pick)
             return ""
-        if pick.HasOwnProp("why") {
+        if (pick.HasOwnProp("why") && !(item.HasOwnProp("daily") && item.daily && InStr(pick.why, "could not be placed"))) {
             msg := item.name ": " pick.why "; nothing bought"
             env.Log("craft: " msg)
             env.Report("errors", "Craft: shop not open", msg, 0xE74C3C)
             return {ok: false, line: msg}
         }
         if !pick.found {
+            if (item.HasOwnProp("daily") && item.daily) {
+                msg := item.name ": not buyable now (sold out until the shop restocks?); nothing bought, tried again in 4 h"
+                env.Log("craft: " msg)
+                return {ok: false, line: msg}
+            }
             msg := item.name ": not found in the shop (picked: '" SubStr(Trim(RegExReplace(pick.read, "\s+", " ")), 1, 40) "'); nothing bought"
             env.Log("craft: " msg)
             env.Report("errors", "Craft: wrong item in the shop", msg, 0xE74C3C)

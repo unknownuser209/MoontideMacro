@@ -265,7 +265,7 @@ Test_Config_MissingOrBadJson_Defaults() {
         cfg := Config.Load(d)
         b := cfg.Data("biomes")
         AssertEq(Type(b), "Map", "biomes is Map")
-        AssertEq(b["biomes"].Length, 20, "20 default biomes (incl. LOST FOREST)")
+        AssertEq(b["biomes"].Length, 21, "21 default biomes (incl. LOST FOREST and AURORA)")
         names := []
         for e in b["biomes"]
             names.Push(e["name"])
@@ -491,4 +491,19 @@ Test_Config_FailedReplace_LeavesNoTmp() {
         AssertTrue(thrown, "Save throws when replace fails")
         AssertTrue(!FileExist(d "\settings.ini.tmp"), "tmp file deleted after failed replace")
     } finally CfgTmpClean(d)
+}
+
+; data\biomes.json is the player's (an update never replaces it): a new event
+; biome is added when the file is read
+Test_Config_NewBiomeAddedToAnOldFile() {
+    dir := A_Temp "\vesper_cfg_biome_" A_TickCount
+    DirCreate(dir "\data")
+    try {
+        FileAppend('{"biomes":[{"name":"ONLY","rare":1,"potions":[]}]}', dir "\data\biomes.json", "UTF-8-RAW")
+        cfg := Config.Load(dir)
+        AssertEq(Biomes.Find(cfg, "AURORA")["known"], true, "AURORA is known")
+        AssertEq(Biomes.Find(cfg, "AURORA")["rare"], 0, "an event biome, not rare")
+        AssertEq(Biomes.Find(cfg, "ONLY")["rare"], 1, "the player's own entry stays")
+    } finally
+        DirDelete(dir, true)
 }

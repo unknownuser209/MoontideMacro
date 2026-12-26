@@ -142,7 +142,7 @@ Test_Credits_ShownEverywhere() {
         wh.Flush()
         e := WfRecs(wh, "All")[1].p["embeds"][1]
         AssertTrue(InStr(e["description"], "Made by Vesper"), "start message has the credit")
-        AssertTrue(InStr(e["description"], "Made by Vesper`n## " Emoji.Chat), "credit sits above the Discord line")
+        AssertTrue(InStr(e["description"], "Made by Vesper`n" Emoji.Chat), "credit sits above the Discord line")
         AssertEq(e["footer"]["text"], Brand.Footer, "webhook footer unchanged")
         AssertTrue(!d.Modified, "shipped copy shows no banner")
     } finally {

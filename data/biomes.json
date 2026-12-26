@@ -19,6 +19,7 @@
     { "name": "PUMPKIN MOON", "rare": false, "potions": [] },
     { "name": "GRAVEYARD", "rare": false, "potions": [] },
     { "name": "BLOOD RAIN", "rare": false, "potions": [] },
-    { "name": "EGGLAND", "rare": false, "potions": [] }
+    { "name": "EGGLAND", "rare": false, "potions": [] },
+    { "name": "AURORA", "rare": false, "potions": [] }
   ]
 }

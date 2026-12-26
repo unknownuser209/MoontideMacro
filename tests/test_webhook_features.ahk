@@ -387,7 +387,7 @@ Test_Wf_StartAnnouncementGoesToEveryEnabledHook() {
         r := WfRecs(wh, nm)
         started := 0
         for x in r {
-            if (x.p["embeds"][1]["title"] = Emoji.Moon " " Brand.Name)
+            if InStr(x.p["embeds"][1]["title"], Emoji.Moon " " Brand.Name " started")
                 started++
         }
         AssertEq(started, 1, nm ": exactly one start message")
@@ -400,10 +400,11 @@ Test_Wf_StartAnnouncementGoesToEveryEnabledHook() {
         AssertTrue(!x.p["allowed_mentions"].Has("users"), "no user id allowed")
         AssertTrue(!WfHasEveryone(x.p), "no @everyone ping rights")
         e := x.p["embeds"][1]
-        AssertEq(e["description"], "## Macro started`nMade by Vesper`n## " Emoji.Chat " [Join our Discord](https://discord.gg/TPuxESDxe7)", "heading + big clickable Discord link")
+        AssertEq(e["description"], "Made by Vesper`n" Emoji.Chat " [Join our Discord](https://discord.gg/TPuxESDxe7)", "one small line with a clickable Discord link")
+        AssertTrue(InStr(e["title"], Emoji.Moon " " Brand.Name " started " Chr(0xB7)) = 1, "title: " e["title"])
         AssertEq(InStr(WfFieldText(e), "discord.gg"), 0, "no raw link text in the fields")
         AssertTrue(InStr(WfFieldText(e), "Fishing"), "lists fishing")
-        AssertTrue(InStr(WfFieldText(e), Emoji.Cross " Off"), "craft off reflected")
+        AssertTrue(InStr(WfFieldText(e), Emoji.Cross " "), "craft off reflected")
     }
     ; stop keeps its old behaviour: only `startstop` hooks, and no second start message
     wh.sent := []
@@ -441,52 +442,31 @@ WfField(e, key) {
 }
 
 Test_Wf_StartFieldsReflectConfig() {
-    s := ""
-    for f in App.StartFields(AppFakeCfg(Map()))
-        s .= f["name"] ": " f["value"] "`n"
-    AssertEq(App.StartFields(AppFakeCfg(Map())).Length, 9, "9 inline status fields (three clean rows of three); the Discord link is in the description")
-    for need in ["Fishing: " Emoji.Check " On`nsells every 15 catches"
-        , "Auto-craft: " Emoji.Check " On`nLucky Potion"
-        , "Quests: " Emoji.Check " On", "Merchants: " Emoji.Check " On`nMari, Jester"
-        , "Potions: " Emoji.Shield " Dry run (none used)"
-        , "@everyone: " Emoji.Check " On`nDreamspace " Chr(0xB7) " Glitched " Chr(0xB7) " Cyberspace"
-        , "Clips: " Emoji.Cross " Off", "Auto-rejoin: " Emoji.Check " On", "Route: VIP"]
-        AssertTrue(InStr(s, need), "default fields have: " need)
+    text := (gets) => WfFieldText(Map("fields", App.StartFields(AppFakeCfg(gets))))
     fl := App.StartFields(AppFakeCfg(Map()))
-    AssertEq(fl[1]["inline"], 1, "status fields are inline")
-    s := ""
-    for f in App.StartFields(AppFakeCfg(Map("General.sellEvery", 7, "Craft.enabled", 0, "quests.enabled", 0
-        , "merchant.enabled", 0, "General.dryRun", 0, "General.everyonePing", 0, "General.fishing", 0, "Medal.enabled", 1
-        , "Medal.clipHotkey", "F9", "recovery.enabled", 0, "General.vip", 0)))
-        s .= f["name"] ": " f["value"] "`n"
+    AssertEq(fl.Length, 4, "small, like the stop message")
+    AssertEq(fl[1]["inline"], 1, "the first three side by side")
+    s := text(Map())
+    for need in ["Fishing: sells every 15", "Buying: Lucky Potion`nMari, Jester"
+        , "@everyone: Dreamspace`nGlitched`nCyberspace", "Also: " Emoji.Check " Quests " Chr(0xB7) " Auto-rejoin`n" Emoji.Cross " "]
+        AssertTrue(InStr(s, need), "default fields have: " need " in " s)
+    AssertEq(App.StartTitle(AppFakeCfg(Map())), Emoji.Moon " " Brand.Name " started " Chr(0xB7) " VIP " Chr(0xB7) " potions dry run", "dry run title")
+    off := Map("General.sellEvery", 7, "Craft.enabled", 0, "quests.enabled", 0, "merchant.enabled", 0, "General.dryRun", 0
+        , "General.everyonePing", 0, "General.fishing", 0, "Medal.enabled", 1, "Medal.clipHotkey", "F9"
+        , "recovery.enabled", 0, "General.vip", 0)
+    s := text(off)
     AssertTrue(!InStr(s, "sells every"), "no sell detail with fishing off (2026-11-02: it said On with fishing=0)")
-    for need in ["Fishing: " Emoji.Cross " Off", "Auto-craft: " Emoji.Cross " Off", "Quests: " Emoji.Cross " Off"
-        , "Merchants: " Emoji.Cross " Off", "Potions: " Emoji.Warn " LIVE", "@everyone: " Emoji.Cross " Off"
-        , "Clips: " Emoji.Check " On`nMedal`nKey F9`nrare biomes`n"
-        , "Auto-rejoin: " Emoji.Cross " Off", "Route: Standard"]
-        AssertTrue(InStr(s, need), "changed fields have: " need)
-    AssertTrue(!InStr(s, "Lucky Potion"), "no potions listed when craft is off")
-    AssertTrue(!InStr(s, "auras"), "aura rule not listed while onRareAura is off")
-    ; Medal field is built from the aura config: custom threshold + categories
-    s := ""
-    for f in App.StartFields(AppFakeCfg(Map("Medal.enabled", 1, "Medal.clipHotkey", "F8", "Medal.onRareBiome", 0
-        , "Medal.onRareAura", 1, "Medal.auraMinRarity", "1000000000", "Medal.auraAlwaysCategories", "Challenged")))
-        s .= f["name"] ": " f["value"] "`n"
-    AssertTrue(InStr(s, "Clips: " Emoji.Check " On`nMedal`nKey F8`nauras " Chr(0x2265) " 1 in 1,000,000,000 + Challenged"), "custom threshold: " s)
-    AssertTrue(!InStr(s, "rare biomes"), "rare biomes omitted when onRareBiome=0")
-    s := ""
-    for f in App.StartFields(AppFakeCfg(Map("Medal.enabled", 1, "Medal.clipHotkey", "F8", "Medal.onRareAura", 1)))
-        s .= f["name"] ": " f["value"] "`n"
-    AssertTrue(InStr(s, "auras " Chr(0x2265) " 1 in 100,000,000 + Challenged, Challenged+"), "default threshold + classes: " s)
-    s := ""
-    for f in App.StartFields(AppFakeCfg(Map("Medal.enabled", 0, "Medal.onRareAura", 1)))
-        s .= f["name"] ": " f["value"] "`n"
-    AssertTrue(InStr(s, "Clips: " Emoji.Cross " Off") && !InStr(s, "auras"), "disabled: just Off")
-    ; the clip app is named (2026-11-16)
-    s := ""
-    for f in App.StartFields(AppFakeCfg(Map("Medal.enabled", 1, "Medal.app", "discord", "Medal.clipHotkey", "Alt+C")))
-        s .= f["name"] ": " f["value"] "`n"
-    AssertTrue(InStr(s, "Clips: " Emoji.Check " On`nDiscord`nKey Alt+C"), "Discord named: " s)
+    AssertTrue(!InStr(s, "Lucky Potion") && !InStr(s, "Mari") && !InStr(s, "Dreamspace"), "off things are not listed as on: " s)
+    for need in ["Fishing: off", Emoji.Check " Clips (Medal, Key F9, rare biomes)", Emoji.Cross " ", "Quests", "Auto-rejoin"]
+        AssertTrue(InStr(s, need), "changed fields have: " need " in " s)
+    AssertEq(App.StartTitle(AppFakeCfg(off)), Emoji.Moon " " Brand.Name " started " Chr(0xB7) " Standard " Chr(0xB7) " potions LIVE", "live title")
+    AssertTrue(InStr(text(Map("Craft.daily", 1)), "Daily: 2 Bound, 1 Warp, 1 Heavenly"), "the daily buy is shown")
+    ; Medal detail follows the aura config, and the app is named
+    s := text(Map("Medal.enabled", 1, "Medal.clipHotkey", "F8", "Medal.onRareBiome", 0
+        , "Medal.onRareAura", 1, "Medal.auraMinRarity", "1000000000", "Medal.auraAlwaysCategories", "Challenged"))
+    AssertTrue(InStr(s, "Clips (Medal, Key F8, auras " Chr(0x2265) " 1 in 1,000,000,000 + Challenged)"), "custom threshold: " s)
+    s := text(Map("Medal.enabled", 1, "Medal.app", "discord", "Medal.clipHotkey", "Alt+C"))
+    AssertTrue(InStr(s, "Clips (Discord, Key Alt+C"), "Discord named: " s)
 }
 
 ; ---- dashboard --------------------------------------------------------------
@@ -660,7 +640,8 @@ Test_Rebrand_StartAnnouncementUsesAppName() {
     r := WfRecs(wh, "A")
     AssertEq(r.Length, 1, "one start message")
     e := r[1].p["embeds"][1]
-    AssertEq(e["title"], Emoji.Moon " " Brand.Name, "start title uses Brand.Name")
+    AssertEq(e["title"], App.StartTitle(cfg), "start title")
+    AssertTrue(InStr(e["title"], Brand.Name " started"), "start title uses Brand.Name")
     AssertEq(e["footer"]["text"], Brand.Name " v" Brand.Version, "footer uses Brand.Name + version")
     AssertEq(r[1].p.Has("username"), false, "no username override: the webhook keeps its server name")
     AssertTrue(!InStr(StrReplace(r[1].rec.json, "Made by " Credits.Name(), ""), "Vesper"), "no Vesper in the payload apart from the credit line")
@@ -680,14 +661,15 @@ Test_Embed_StartPayloadShape() {
     AssertTrue(!InStr(raw, "`n"), "no raw newline in compact JSON")
     p := Json.Parse(raw)
     e := p["embeds"][1]
-    AssertEq(e["description"], "## Macro started`nMade by Vesper`n## " Emoji.Chat " [Join our Discord](https://discord.gg/TPuxESDxe7)", "heading + big clickable Discord link")
+    AssertEq(e["description"], "Made by Vesper`n" Emoji.Chat " [Join our Discord](https://discord.gg/TPuxESDxe7)", "one small line with a clickable Discord link")
+        AssertTrue(InStr(e["title"], Emoji.Moon " " Brand.Name " started " Chr(0xB7)) = 1, "title: " e["title"])
     AssertEq(e["color"], 0xF2A93B, "gold")
     AssertTrue(RegExMatch(e["timestamp"], "^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"), "timestamp")
     AssertEq(e["footer"]["text"], "Moontide Macro v" Brand.Version, "footer")
     AssertEq(p.Has("username"), false, "no username override")
-    AssertEq(e["fields"].Length, 9, "9 inline (3x3 grid)")
-    ; real newline between craft state and potion list
-    AssertTrue(InStr(WfField(e, "Merchants"), "`n"), "newline inside a field value")
+    AssertEq(e["fields"].Length, 4, "three side by side and one line")
+    ; real newline between the potion list and the merchants
+    AssertTrue(InStr(WfField(e, "Buying"), "`n"), "newline inside a field value")
     AssertTrue(InStr(raw, "\n"), "newline escaped as backslash-n on the wire")
     for f in e["fields"]
         AssertTrue(StrLen(f["name"]) <= 256 && StrLen(f["value"]) <= 1024 && f["value"] != "", "field limits: " f["name"])
@@ -894,7 +876,7 @@ Test_Embed_BiomeStartedHasSquarePicture() {
     ; every biome in the shipped list has a square picture
     for n in ["NORMAL", "WINDY", "SNOWY", "RAINY", "SAND STORM", "HELL", "STARFALL", "CORRUPTION", "NULL", "HEAVEN"
         , "GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "RADIANT FOREST", "PUMPKIN MOON", "GRAVEYARD"
-        , "BLOOD RAIN", "EGGLAND", "LOST FOREST"] {
+        , "BLOOD RAIN", "EGGLAND", "LOST FOREST", "AURORA"] {
         p := BiomeEvents.Picture(n)
         AssertTrue(p != "", n " has a picture")
         sz := WfPngSize(p)

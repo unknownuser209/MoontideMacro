@@ -1374,3 +1374,14 @@ ScrCoinsAt1080() {
     n := SellTask.ReadCoins(RsMapGrab(MatchFileGrab(RsFrame("fishshop_hell_sell", 0.75))))
     AssertTrue(n = -1 || n = 1123130, "1080p reads " n)
 }
+
+; the owner's screen of 2026-12-26: this balance read as nothing
+Test_Screens_FishCoinBalance601143() {
+    g := MatchFileGrab(ScrPng("fishshop_coins_601143"))
+    AssertEq(SellTask.ReadCoins((x1, x2, ys, st) => ScrStripRows(g, x1, x2, ys, st)), 601143, "2560x1440, Windy night")
+}
+
+Test_Screens_FishCoinBalance602820() {
+    g := MatchFileGrab(ScrPng("fishshop_coins_602820"))
+    AssertEq(SellTask.ReadCoins((x1, x2, ys, st) => ScrStripRows(g, x1, x2, ys, st)), 602820, "2560x1440, Rainy day")
+}

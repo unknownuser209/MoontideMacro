@@ -861,5 +861,6 @@
   "Switch every": "Đổi mỗi",
   "Crafts a gear at Jake's Workshop: walks to Jake, opens it, finds your gear, presses Add Everything and Craft. Needs the jake_workshop walk (Help > Routes). With Stella's on too, they take turns.": "Chế tạo trang bị ở xưởng của Jake: đi đến Jake, mở xưởng, tìm trang bị của bạn, bấm Add Everything và Craft. Cần lộ trình jake_workshop (Trợ giúp > Lộ trình). Nếu vạc của Stella cũng bật, hai bên thay phiên.",
   "The gear's name as Jake's Workshop shows it, without the [T-I] and [Right] tags, for example Luck Glove.": "Tên trang bị như xưởng của Jake hiển thị, bỏ [T-I] và [Right], ví dụ Luck Glove.",
-  "With both Stella's cauldron and Jake's gear step on: minutes crafting potions, then as long on gears, in turn. Potions come first after Start.": "Khi bật cả vạc của Stella và bước trang bị của Jake: chừng ấy phút chế thuốc, rồi bấy nhiêu phút chế trang bị, thay phiên. Sau Start thì thuốc trước."
+  "With both Stella's cauldron and Jake's gear step on: minutes crafting potions, then as long on gears, in turn. Potions come first after Start.": "Khi bật cả vạc của Stella và bước trang bị của Jake: chừng ấy phút chế thuốc, rồi bấy nhiêu phút chế trang bị, thay phiên. Sau Start thì thuốc trước.",
+  "Daily: 2 Bound, 1 Warp, 1 Heavenly": "Hằng ngày: 2 Bound, 1 Warp, 1 Heavenly"
 }

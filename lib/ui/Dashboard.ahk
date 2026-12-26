@@ -2529,6 +2529,8 @@ class Dashboard {
             this._ids["craft:" names[i]] := chk
             this._ids["craftqty:" names[i]] := qty
         }
+        ; the free cell under the second column
+        this._BoolField(632, 585, "Daily: 2 Bound, 1 Warp, 1 Heavenly", "Craft.daily", 0, 300)
         p.load := ObjBindMethod(this, "_CraftLoad")
         p.save := ObjBindMethod(this, "_CraftSave")
         p.validate := ObjBindMethod(this, "_CraftCheck")

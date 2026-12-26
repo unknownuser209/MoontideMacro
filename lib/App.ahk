@@ -691,7 +691,7 @@ class App {
         ; One start message per ENABLED webhook (whatever its event boxes say),
         ; no mention, no @everyone. It replaces the old `startstop` start
         ; message, so a webhook never gets two. Stop still routes `startstop`.
-        this._Broadcast(Emoji.Moon " " Brand.Name, "## Macro started`nMade by " Credits.Name() "`n" App.DiscordLine, 0xF2A93B, App.StartFields(this.cfg))
+        this._Broadcast(App.StartTitle(this.cfg), "Made by " Credits.Name() "`n" App.DiscordLine, 0xF2A93B, App.StartFields(this.cfg))
         this.CheckCredits()
         if (stopSerial != this._stopSerial)
             return false
@@ -2666,42 +2666,56 @@ class App {
     }
 
 
-    ; Start announcement fields (what this run will do), from the current config.
-    ; -> Array of Webhook.Field maps; inline ones show three per row.
+    ; The start message, small like the stop one (2026-12-26): the route and
+    ; the potion mode in the title, what runs in four fields.
+    static StartTitle(cfg) => Emoji.Moon " " Brand.Name " started " Chr(0xB7) " " (cfg.Get("General.vip", 1) ? "VIP" : "Standard")
+        . " " Chr(0xB7) " potions " (cfg.Get("General.dryRun", 1) ? "dry run" : "LIVE")
+
     static StartFields(cfg) {
-        ok := (on, detail := "") => (on ? Emoji.Check " On" : Emoji.Cross " Off") (on && detail != "" ? "`n" detail : "")
-        F := []
-        n := cfg.Get("General.sellEvery", 15)
-        F.Push(Webhook.Field(Emoji.Fish " Fishing", ok(cfg.Get("General.fishing", 1), cfg.Get("General.keepFish", 0) ? "keeps the fish (no selling)"
-            : "sells every " n " catches" (cfg.Get("General.sellAll", 1) ? " (all fish)" : ""))))     ; the sell's own default (FishLogic.Settings)
-        craft := cfg.Get("Craft.enabled", 1)
-        pots := ""
-        if craft {
+        lines := (arr, sep := "`n") => (out := "", App._JoinText(&out, arr, sep), out)
+        fish := "off"
+        if cfg.Get("General.fishing", 1)
+            fish := cfg.Get("General.keepFish", 0) ? "keeps the fish" : "sells every " cfg.Get("General.sellEvery", 15)
+                . (cfg.Get("General.sellAll", 1) ? "`nall fish" : "")     ; the sell's own default (FishLogic.Settings)
+        buy := []
+        if cfg.Get("Craft.enabled", 1)
             for p in StrSplit(cfg.Get("Craft.potions", "Lucky Potion"), ",", " `t")
-                pots .= (pots = "" || p = "" ? "" : ", ") p
-        }
-        F.Push(Webhook.Field(Emoji.Alembic " Auto-craft", ok(craft, pots)))
-        F.Push(Webhook.Field(Emoji.Scroll " Quests", ok(cfg.Get("quests.enabled", 1))))
-        F.Push(Webhook.Field(Emoji.Cart " Merchants", ok(cfg.Get("merchant.enabled", 1), "Mari, Jester")))
-        F.Push(Webhook.Field(Emoji.Potion " Potions", cfg.Get("General.dryRun", 1)
-            ? Emoji.Shield " Dry run (none used)" : Emoji.Warn " LIVE (unlocked potions are used)"))
-        evOn := cfg.Get("General.everyonePing", 1)
-        biomes := ""
-        if evOn {
+                if (p != "")
+                    buy.Push(p)
+        if cfg.Get("Craft.daily", 0)
+            buy.Push("Daily: 2 Bound, 1 Warp, 1 Heavenly")
+        if cfg.Get("merchant.enabled", 1)
+            buy.Push("Mari, Jester")
+        ping := []
+        if cfg.Get("General.everyonePing", 1)
             for b in StrSplit(cfg.Get("General.everyoneBiomes", BiomeEvents.EveryoneDefault), ",", " `t")
-                biomes .= (b = "" ? "" : (biomes = "" ? "" : " " Chr(0xB7) " ") StrTitle(b))
-        }
-        F.Push(Webhook.Field(Emoji.Megaphone " @everyone", ok(evOn, biomes)))
-        medal := cfg.Get("Medal.enabled", 0)
-        F.Push(Webhook.Field(Emoji.Clapper " Clips", ok(medal, medal ? App._MedalDetail(cfg) : "")))
-        F.Push(Webhook.Field(Emoji.Repeat " Auto-rejoin", ok(cfg.Get("recovery.enabled", 1))))
-        F.Push(Webhook.Field(Emoji.Compass " Route", cfg.Get("General.vip", 1) ? "VIP" : "Standard"))
-        return F
+                if (b != "")
+                    ping.Push(StrTitle(b))
+        on := [], off := []
+        for it in [["Quests", cfg.Get("quests.enabled", 1)], ["Auto-rejoin", cfg.Get("recovery.enabled", 1)]
+            , ["Obby", cfg.Get("Obby.enabled", 0)], ["Memory match", cfg.Get("MemoryMatch.enabled", 0)]
+            , ["Biome items", cfg.Get("BiomeItems.enabled", 0)]]
+            (it[2] ? on : off).Push(it[1])
+        if cfg.Get("Medal.enabled", 0)
+            on.Push("Clips (" StrReplace(App._MedalDetail(cfg), "`n", ", ") ")")
+        else
+            off.Push("Clips")
+        dot := " " Chr(0xB7) " "
+        also := (on.Length ? Emoji.Check " " lines(on, dot) : "")
+            . (on.Length && off.Length ? "`n" : "") (off.Length ? Emoji.Cross " " lines(off, dot) : "")
+        ; an empty value drops its field (Webhook._NormFields)
+        return [Webhook.Field(Emoji.Fish " Fishing", fish), Webhook.Field(Emoji.Cart " Buying", lines(buy))
+            , Webhook.Field(Emoji.Megaphone " @everyone", lines(ping)), Webhook.Field(Chr(0x1F527) " Also", also, false)]
     }
 
     ; Big clickable invite line for an embed description (Discord does not
     ; render [text](url) links inside field values from webhooks).
-    static DiscordLine => "## " Emoji.Chat " [Join our Discord](" Brand.DiscordUrl ")"
+    static DiscordLine => Emoji.Chat " [Join our Discord](" Brand.DiscordUrl ")"
+
+    static _JoinText(&out, arr, sep) {
+        for v in arr
+            out .= (out = "" ? "" : sep) v
+    }
 
     ; What the Medal clips field lists, from config: key, rare biomes, aura rule.
     static _MedalDetail(cfg) {
@@ -2743,7 +2757,7 @@ class App {
         res := {ok: -1, why: ""}
         try {
             this.wh.SendTo(h, Emoji.Check " Webhook test"
-                , "## Connected`nIf you can read this, **" name "** works. Sent by the Test button; nothing is routed from it.`n" App.DiscordLine, 0xF2A93B
+                , "## Connected`nIf you can read this, **" name "** works. Sent by the Test button; nothing is routed from it.`n## " App.DiscordLine, 0xF2A93B
                 , {event: "test", done: (ok, why) => (res.ok := ok, res.why := why)})
             this.wh.Drain(8000)
         } catch Any as e {

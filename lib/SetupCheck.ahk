@@ -77,7 +77,7 @@ class SetupCheck {
         ["inv_use", SetupCheck.InvNeeds], ["inv_tile1_rect", SetupCheck.InvNeeds], ["inv_desc_rect", SetupCheck.InvNeeds],
         ["aura_", [["Obby.enabled", 0]]],
         ["chat_rect", [["merchant.enabled", 1]]],
-        ["fisher_", [["Craft.enabled", 1]]],
+        ["fisher_", [["Craft.enabled", 1], ["Craft.daily", 0]]],
         ["cauldron_", [["Craft.cauldron", 0], ["Craft.gear", 0]]],
         ["stella_", [["Craft.cauldron", 0]]],
         ["quest_", [["quests.enabled", 1]]],
@@ -524,7 +524,7 @@ class SetupCheck {
     static _CalNeeded(cfg, id) {
         if (id = "notify_rect") {
             try return cfg.Get("quests.enabled", 1) || (!cfg.Get("Craft.timer", 0)
-                && (cfg.Get("Craft.enabled", 1) || cfg.Get("Craft.cauldron", 0) || cfg.Get("Craft.gear", 0)))
+                && (cfg.Get("Craft.enabled", 1) || cfg.Get("Craft.daily", 0) || cfg.Get("Craft.cauldron", 0) || cfg.Get("Craft.gear", 0)))
             return false
         }
         for o in SetupCheck.CalOptional {

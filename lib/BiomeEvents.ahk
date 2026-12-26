@@ -103,7 +103,7 @@ class BiomeEvents {
     static Colors := Map("WINDY", 0x9AE5FF, "RAINY", 0x2E6BD8, "SNOWY", 0xE8F4FF, "SAND STORM", 0xE3A857
         , "HELL", 0xC0392B, "STARFALL", 0x5B5BD6, "CORRUPTION", 0x9B59B6, "NULL", 0x6E6E6E
         , "HEAVEN", 0xF5E6A8, "GLITCHED", 0x00FF66, "DREAMSPACE", 0xFF77E1, "CYBERSPACE", 0x1E90FF
-        , "SINGULARITY", 0x2B0A3D, "RADIANT FOREST", 0x7CFC00)
+        , "SINGULARITY", 0x2B0A3D, "RADIANT FOREST", 0x7CFC00, "AURORA", 0x3DE0B0)
 
     ; Side colour for a biome card.
     static Color(name) {
