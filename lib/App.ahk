@@ -1536,7 +1536,7 @@ class App {
                 ; stacked on each other hold the mouse and only a rejoin frees
                 ; it (live 2026-11-15: 35 min of skips until a manual rejoin)
                 if (this._skipStreak >= App.SkipRejoinAt && this._RecoveryOn() && HasMethod(this.recovery, "RequestUnlock")
-                    && !this.ctx.ShouldStop() && this.recovery.RequestUnlock()) {
+                    && !this.ctx.ShouldStop() && this.recovery.RequestUnlock("shift lock check, " this._skipStreak " tasks skipped")) {
                     this._holdUntil := this.Now()
                     this.Log("still locked after " this._skipStreak " skips: rejoining to clear the game's windows")
                 } else if (this._skipStreak >= App.SkipRejoinAt && !(this._RecoveryOn() && HasMethod(this.recovery, "RequestUnlock"))
@@ -1961,6 +1961,7 @@ class App {
             this.Log("Potions: '" potion "' (a daily quest) is not in the potion list: not used")
             return false
         }
+        this.potions.onQuestDropped := () => this._taskMap["dailyquests"].Forget()
         return this.potions.QueueQuest(id, n)
     }
 
@@ -2545,7 +2546,7 @@ class App {
         now := this.Now()
         if (this.HasOwnProp("_uiRejoinAt") && now - this._uiRejoinAt < App.UiRejoinGapMs)
             return
-        if !this.recovery.RequestUnlock()
+        if !this.recovery.RequestUnlock(UiStuck.Text())
             return                              ; a rejoin is already asked for
         this._uiRejoinAt := now
         this.Log("the game's windows look stuck (" UiStuck.Text() "): rejoining to clear them")

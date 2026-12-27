@@ -195,6 +195,7 @@ class CraftTask {
     ; lasts until the shop restocks (live 2026-12-26).
     static DailyItems := [["Potion of Bound", 2], ["Warp Potion", 1], ["Heavenly Potion", 1]]
     static DailyRetryMs := 14400000
+    static DailyMissMs := 1800000    ; his shop never opened: not "sold out", sooner
     static TalkKey := "e"          ; talks to Captain Flarg (BuyHere, after the sell)
     static GuiTries := 3
     static GuiOpenMs := 900        ; first look after F
@@ -549,8 +550,44 @@ class CraftTask {
             return false
         if (this._dailyTryAt !== "" && this._env.Now() - this._dailyTryAt < CraftTask.DailyRetryMs)
             return false
+        return this._DailyLeft().Length > 0
+    }
+
+    ; dailyAt = the day's first buy. Over 24 h old, or in the future (a PC
+    ; clock set back): a new day.
+    _DailyNewDay() {
         at := String(this._env.cfg.Get("Craft.dailyAt", ""))
-        return !RegExMatch(at, "^\d{14}$") || DateDiff(A_Now, at, "Hours") >= 24
+        if !RegExMatch(at, "^\d{14}$")
+            return true
+        h := DateDiff(A_Now, at, "Hours")
+        return h >= 24 || h < -2
+    }
+
+    ; the DailyItems not bought today (dailyGot lists what was; blank with a
+    ; fresh dailyAt = v2.2.5 wrote it: all counted bought)
+    _DailyLeft() {
+        if this._DailyNewDay()
+            return CraftTask.DailyItems
+        got := String(this._env.cfg.Get("Craft.dailyGot", ""))
+        left := []
+        if (got != "")
+            for d in CraftTask.DailyItems
+                if !InStr("," got ",", "," d[1] ",")
+                    left.Push(d)
+        return left
+    }
+
+    _DailyMissed() => this._dailyTryAt := this._env.Now() - CraftTask.DailyRetryMs + CraftTask.DailyMissMs
+
+    _DailyGot(name) {
+        cfg := this._env.cfg
+        got := this._DailyNewDay() ? "" : String(cfg.Get("Craft.dailyGot", ""))
+        if (got = "")
+            cfg.Set("Craft.dailyAt", A_Now)
+        cfg.Set("Craft.dailyGot", got (got = "" ? "" : ",") name)
+        if !this._DailyLeft().Length
+            this._dailyTryAt := ""
+        try cfg.Save()
     }
 
     ; Buys while already standing at Captain Flarg (Sell just closed its
@@ -591,6 +628,8 @@ class CraftTask {
             ; nothing was bought: the buy stays due (the craft trip tries
             ; again) instead of waiting for the next crafted notification
             ; (2026-10-27 review). 0, not < 0: Sell still walks back.
+            if (this._dailyTryAt !== "")
+                this._DailyMissed()
             return 0
         }
         this._BuyDone()
@@ -687,6 +726,8 @@ class CraftTask {
             ; this toast's buy is done; NotOpened (reported, nothing
             ; bought) too: a trip is not repeated until the next toast
             this._BuyDone()
+            if (r = CraftTask.NotOpened && this._dailyTryAt !== "")
+                this._DailyMissed()
             shopSeen := Max(r, 0)
             if plan.cauldron {
                 if !Input.ResetToSpawn(ctx, io)
@@ -736,7 +777,7 @@ class CraftTask {
             for name in this._Potions()
                 wanted.Push({name: name, qty: this._Qty(name), daily: false})
         if this._DailyDue()
-            for d in CraftTask.DailyItems
+            for d in this._DailyLeft()
                 wanted.Push({name: d[1], qty: d[2], daily: true})
         for w in wanted {
             name := w.name
@@ -1241,9 +1282,7 @@ class CraftTask {
             lines.Push(r.line)
             shopSeen += r.ok ? 1 : 0
             if (r.ok && item.daily) {
-                env.cfg.Set("Craft.dailyAt", A_Now)
-                this._dailyTryAt := ""
-                try env.cfg.Save()
+                this._DailyGot(item.name)
             }
         }
         if !io.Wait(Lag.Ms(c["closePreMs"]), ctx)
@@ -1821,8 +1860,11 @@ class CraftTask {
         pt := plan.qtyPt, b := CraftTask.QtyBox
         t := Screen.WithMode("C", () => (this._env.ocrFn)(pt.x + b.dx, pt.y + b.dy, b.w, b.h, b.scale))
         t := RegExReplace(String(t), "[\s,.]")
-        if !RegExMatch(t, "^[0-9OoIl|g]{1,7}$") || !RegExMatch(t, "\d")
+        if !RegExMatch(t, "^[0-9OoIl|gSB]{1,7}$") || !RegExMatch(t, "\d")
             return -1
+        ; "B" is a 6 or an 8: the lower, so it never blocks a right amount
+        ; (an over-read like 1250 for 250 still shows)
+        t := StrReplace(StrReplace(t, "S", "5", true), "B", "6", true)
         return Integer(StrReplace(RegExReplace(RegExReplace(t, "[Oo]", "0"), "[Il|]", "1"), "g", "9", true))
     }
 

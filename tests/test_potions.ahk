@@ -2234,3 +2234,44 @@ Test_Potions_CountDropsALeadingBracket() {
     AssertEq(PotionsTask.ParseCount("[x 12"), "12", "bracket before the x")
     AssertEq(PotionsTask.ParseCount("(abc"), "(abc", "no number: left as read")
 }
+
+; a user's run, 2026-12-26 (v2.2.4): 75397, one Use, the OCR read the 6 of
+; 75396 as "B" -> 75398, "verify failed", all potion use stopped
+Test_Pt_VerifySixReadAsB() {
+    r := PtRig(Map("qty1", 2))
+    try {
+        r.game.countFn := (it) => "x " StrReplace(String(it.count), "4", "B")
+        r.Run()
+        AssertTrue(r.wh.Has("potions", "verify_failed"), "a B that is no 6 still fails")
+    } finally
+        r.Done()
+    r := PtRig(Map("qty1", 2))
+    try {
+        r.game.countFn := (it) => "x " StrReplace(String(it.count), "6", "B")
+        r.game.Item("Lucky Potion").count := 75397
+        r.Run()
+        AssertTrue(!r.wh.Has("potions", "verify_failed"), "75397 then 'x 7539B' is one used")
+        AssertEq(r.game.UseClicks() >= 2, true, "potion use goes on")
+    } finally
+        r.Done()
+}
+
+; a quest's uses dropped before they ran (F3, or a rare biome taking the
+; place) must be asked for again, not counted as handed over today
+Test_Pt_DroppedQuestIsTold() {
+    r := PtRig()
+    try {
+        told := 0
+        r.task.CancelPending()
+        r.task.onQuestDropped := () => told++
+        AssertTrue(r.task.QueueQuest("Lucky Potion", 5), "queued")
+        r.task.CancelPending()
+        AssertEq(told, 1, "stop: told")
+        r.task.QueueQuest("Lucky Potion", 5)
+        r.task.Queue("GLITCHED", "2026-12-26T00:00:00")
+        AssertEq(told, 2, "replaced by a rare biome: told")
+        r.task.CancelPending()
+        AssertEq(told, 2, "a biome event is not a quest")
+    } finally
+        r.Done()
+}

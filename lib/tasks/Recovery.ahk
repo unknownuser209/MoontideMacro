@@ -183,9 +183,10 @@ class RecoveryTask {
     ; (live 2026-11-15: a Memory Match board and Captain Flarg's dialog left
     ; open together; every task skipped for 35 min). Only a rejoin clears
     ; it. -> true when newly asked (false: already pending).
-    RequestUnlock() {
+    RequestUnlock(why := "") {
         if this._unlock
             return false
+        this._unlockWhy := why
         this._unlock := true
         return true
     }
@@ -359,6 +360,8 @@ class RecoveryTask {
         }
         if this._unlock {
             msg := "the mouse stays locked (game windows that would not close): rejoining your private server to clear them"
+            if (this.HasOwnProp("_unlockWhy") && this._unlockWhy != "")
+                msg .= ". What failed: " this._unlockWhy
             env.Log("recovery: " msg)
             env.Report("errors", "Mouse locked", msg, 0xF2A93B)
             try {

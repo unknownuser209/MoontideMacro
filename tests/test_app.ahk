@@ -969,7 +969,7 @@ class AppFakeUnlockRecovery extends AppFakeTask {
         this.asks := 0
         this.pending := false
     }
-    RequestUnlock() {
+    RequestUnlock(why := "") {
         if this.pending
             return false
         this.asks++, this.pending := true

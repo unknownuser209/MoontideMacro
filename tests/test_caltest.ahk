@@ -304,7 +304,9 @@ Test_CalTest_AuraLive() {
         : (CtIn({x: 1886, y: 393}, {x: x, y: y, w: w, h: h})) ? "X" : ""
     click := (pt, mode) => CtAuraClick(st, pt)
     g := CtGame()
-    rows := CalTest.Run("", g.Probes(CtSteps(["aura_open", "aura_search", "aura_equip", "aura_close"]), Map("ocr", ocr, "click", click, "lines", (*) => [])))
+    search := (x, y, w, h, scale := 1) => st.open && CtIn({x: 1146, y: 490}, {x: x, y: y, w: w, h: h})
+        ? [{text: "Search...", x: 1146, y: 490, l: 1120, t: 483, r: 1172, b: 497}] : []
+    rows := CalTest.Run("", g.Probes(CtSteps(["aura_open", "aura_search", "aura_equip", "aura_close"]), Map("ocr", ocr, "click", click, "lines", search)))
     for id in ["aura_open", "aura_search", "aura_equip", "aura_close"]
         AssertEq(CtFind(rows, id).verdict, "OK", id ": " CtFind(rows, id).detail)
     AssertEq(st.clicks.Length, 2, "its button, then its X")
@@ -317,6 +319,15 @@ Test_CalTest_AuraLive() {
     AssertEq(CtFind(rows, "aura_close").verdict, "REDO", "on a Delete button")
     AssertEq(st.clicks.Length "|" st.clicks[2], "2|35,534", "never clicked: its sidebar button instead")
     AssertTrue(!st.open, "closed")
+}
+
+Test_CalTest_AuraSearchLeftOfBoxDoesNotPass() {
+    Screen.Reset()
+    g := CtGame()
+    rows := CalTest.Run("", g.Probes(CtSteps(["aura_open", "aura_search"], Map("aura_search", {x: 980, y: 490}))
+        , Map("ocr", (*) => "Aura Storage", "lines", (*) => [{text: "Search...", x: 1090, y: 490, l: 1062, t: 483, r: 1118, b: 497}])))
+    AssertEq(CtFind(rows, "aura_search").verdict, "REDO", "the nearby title alone does not verify the point")
+    AssertEq(g.clicks.Length, 0, "testing an open storage does not type or click")
 }
 
 ; ---- (c) history -------------------------------------------------------------------
@@ -455,7 +466,7 @@ Test_CalTest_RealFrameAuraStorage() {
     rows := CalTest.Run("", g.Probes(CtSteps(["aura_open", "aura_search", "aura_equip", "aura_close"])
         , Map("ocr", (x, y, w, h, scale := 1) => Ocr.ReadFile(path, x, y, w, h, scale)
             , "lines", (x, y, w, h, scale := 1) => Ocr.LinesFile(path, x, y, w, h, scale))))
-    AssertEq(CtFind(rows, "aura_search").verdict, "OK", "the title reads over aura_search: " CtFind(rows, "aura_search").detail)
+    AssertEq(CtFind(rows, "aura_search").verdict, "NOT TESTED", "a populated search does not verify the click: " CtFind(rows, "aura_search").detail)
     AssertEq(CtFind(rows, "aura_equip").verdict, "OK", "the header reads over aura_equip: " CtFind(rows, "aura_equip").detail)
     AssertEq(g.clicks.Length, 0, "open already: nothing clicked")
     ; recorded for another screen: aura_search 150 px off

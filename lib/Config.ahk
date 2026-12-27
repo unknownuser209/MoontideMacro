@@ -213,6 +213,7 @@ class Config {
         cr["minIntervalMin"] := "10"  ; minutes after a craft run / buy before the crafted notification is read again
         cr["daily"] := "0"            ; 1 = once every 24 h buy 2 Potion of Bound, 1 Warp and 1 Heavenly
         cr["dailyAt"] := ""           ; when that was last bought (written by the macro)
+        cr["dailyGot"] := ""          ; which of them since then (written by the macro)
         cr["timer"] := "0"            ; 1 = craft on a timer (every timerMin), not after the crafted notification
         cr["timerMin"] := "10"        ; minutes between timed crafts (1..1440)
         ; Optional per-potion override: qty_<id> = number, <id> = the potion

@@ -2504,3 +2504,42 @@ Test_Craft_DailySoldOutTriesAgainAfterHours() {
     clock.t += 3600000 + 1000
     AssertEq(m.t.BuyDue(), true, "after 4 h: tried again")
 }
+
+; "12SO" used to read as nothing, and a box that does not read buys as before
+Test_Craft_QtyBoxLookAlikes() {
+    for pair in [["12SO", 1250], ["2SO", 250], ["B", -1], ["1B", 16], ["Sell", -1]] {
+        txt := pair[1]
+        t := {_env: {ocrFn: (x, y, w, h, scale := 1) => txt}}
+        AssertEq(CraftTask.Prototype._QtyRead.Call(t, {qtyPt: {x: 500, y: 500}}), pair[2], "'" txt "'")
+    }
+}
+
+; one of the three bought is not the day's buy done: the rest stays due
+Test_Craft_DailyPartBoughtKeepsTheRest() {
+    m := CrDaily()
+    m.cfg.Set("Craft.dailyAt", A_Now)
+    m.cfg.Set("Craft.dailyGot", "Potion of Bound")
+    AssertEq(m.t.BuyDue(), true, "Warp and Heavenly are still to buy")
+    AssertEq(m.t.BuyHere(SchedCtx()), 2, "only the two left")
+    AssertEq(m.io.Count("type 2"), 0, "no second Bound")
+    AssertEq(m.t.BuyDue(), false, "all three: done for today")
+}
+
+; the shop not opening (a missed walk) is not "sold out": 30 min, not 4 h
+Test_Craft_DailyShopNotOpenedTriesAgainSoon() {
+    clock := {t: 1000000}
+    m := CrMake(Map("gets", Map("Craft.daily", 1, "Craft.enabled", 0), "toast", false, "pots", [], "now", () => clock.t))
+    m.ocr.dyn["570,325,380,70"] := () => ""
+    m.t.BuyHere(SchedCtx())
+    clock.t += 29 * 60000
+    AssertEq(m.t.BuyDue(), false, "not straight away")
+    clock.t += 2 * 60000
+    AssertEq(m.t.BuyDue(), true, "tried again after 30 min")
+}
+
+; a PC clock set back: a time in the future must not block the buy for days
+Test_Craft_DailyClockSetBack() {
+    m := CrDaily()
+    m.cfg.Set("Craft.dailyAt", DateAdd(A_Now, 30, "Hours"))
+    AssertEq(m.t.BuyDue(), true, "a time 30 h ahead is no buy of today")
+}

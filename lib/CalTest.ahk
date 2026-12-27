@@ -39,7 +39,7 @@
 ;          reads of the tabs, the search box, the tiles, Use and the
 ;          description (AutoCal.Inventory: where they are on screen), then
 ;          inv_open again while its tabs still read (as TaskEnv.CloseInv).
-;        Aura Storage: aura_open, its title over aura_search, the
+;        Aura Storage: aura_open, the search field at aura_search, the
 ;          [Information] header over aura_equip, then its X (aura_close)
 ;          only while its title reads and no "delete / lock / sell" word
 ;          reads on it; else its sidebar button toggles it shut.
@@ -538,9 +538,16 @@ class CalTest {
             }
             return
         }
-        if (up = "title")
-            L.Set("aura_search", "ok", "the Aura Storage's title reads right above it")
-        else
+        if (up = "title") {
+            b := ObbyTask.SearchFind
+            search := AutoCal.Find(L.Lines("C", {x: srch.x + b.dx, y: srch.y + b.dy, w: b.w, h: b.h}, 3), ObbyTask.SearchRe)
+            if !IsObject(search)
+                L.Set("aura_search", "untested", "the search box text could not be read; clear the search and test again")
+            else if ObbyTask.SearchPointMatches(srch, search)
+                L.Set("aura_search", "ok", "the point lines up with the Aura Storage search field")
+            else
+                L.Set("aura_search", "redo", "the point misses the search field; record aura_search on the Search text at " CalTest._Pos(search))
+        } else
             L.Set("aura_search", "redo", "the Aura Storage's title does not read where it should above it" (IsObject(found) ? "; the title is at " CalTest._Pos(found) : ""))
         if IsObject(eq) {
             if (up = "panel" || L.PanelRead(eq))

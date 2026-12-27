@@ -66,13 +66,14 @@ class DailyQuestsTask {
     ; "0/10" on it is too small to read): white fill from BarX0, the count
     ; text drawn over TextX0..TextX1 (real frame daily_quests_buy_reroll_1440)
     ; the count in the game font reads 'IO' / 'l0' for 10 (live 2026-11-18)
-    static UseRe := "i)^\s*use\s+([0-9IlOo|g]{1,3})\s+(.+?)\s*$"
+    static UseRe := "i)^\s*use\s+([0-9IlOo|gS]{1,3})\s+(.+?)\s*$"
     ; 'IO' / 'l0' / '1O' -> 10; "" when it holds no digit at all (a word)
     static Count(s) {
         s := String(s)
-        if !RegExMatch(s, "[0-9]") && !RegExMatch(s, "^[IlOo|g]*[Il|g][IlOo|g]*$")
+        if !RegExMatch(s, "[0-9]") && !RegExMatch(s, "^[IlOo|gS]*[Il|gS][IlOo|gS]*$")
             return ""
         s := StrReplace(RegExReplace(RegExReplace(s, "[Il|]", "1"), "[Oo]", "0"), "g", "9", true)
+        s := StrReplace(s, "S", "5", true)
         return RegExMatch(s, "^\d+$") ? Integer(s) : ""
     }
     static BarX0 := 1068, BarX1 := 1875, BarDy := 34
@@ -286,9 +287,15 @@ class DailyQuestsTask {
             ok := false
             try ok := this._potionFn.Call(a.potion, a.left)
             if ok
-                this._asked[a.key] := a.left
+                this._asked[a.key] := a.left, this._lastAsked := a.key
             this._env.Log("daily quests: '" a.name "' " a.done "/" a.n ": " (ok ? a.left " " a.potion " queued for the potion task" : "not queued (see the Potions lines)"))
         }
+    }
+
+    ; the last uses handed over were dropped unused (PotionsTask)
+    Forget() {
+        if (this.HasOwnProp("_lastAsked") && this._asked.Has(this._lastAsked))
+            this._asked.Delete(this._lastAsked)
     }
 
     ; Uses done from one pixel row of the bar (BarX0..BarX1): the white

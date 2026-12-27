@@ -78,7 +78,7 @@ class Profiles {
             ; it runs without the Fish shop and kept using the materials)
             case "Memory Match only": return [
                 ["MemoryMatch.enabled", 1], ["General.fishing", 0], ["Quests.enabled", 0], ["Merchant.enabled", 0], ["Craft.enabled", 0],
-                ["Craft.cauldron", 0], ["Craft.gear", 0], ["BiomeItems.enabled", 0], ["Obby.enabled", 0], ["Limbo.enabled", 0],
+                ["Craft.cauldron", 0], ["Craft.gear", 0], ["Craft.daily", 0], ["BiomeItems.enabled", 0], ["Obby.enabled", 0], ["Limbo.enabled", 0],
                 ["Recovery.enabled", 1], ["Recovery.antiGhost", 1]]
         }
         throw ValueError("Profiles: no profile '" name "'")

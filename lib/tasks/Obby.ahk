@@ -186,8 +186,7 @@ class ObbyTask {
     static SearchScale := 3
     ; The box's "Search" text (empty box) around aura_search: a tester
     ; (2026-12-10, 1920x1080) had aura_search left of the box, so the click
-    ; missed it. Read this wide band; when the text is more than SearchOffPx
-    ; away, the click goes there (2560x1440 units).
+    ; missed it. Read this wide band to find where the field begins.
     static SearchFind := {dx: -500, dy: -40, w: 1000, h: 80}
     static SearchRe := "i)s[e3][a4o]r[c<(]h"
     static SearchOffPx := 40
@@ -1670,8 +1669,15 @@ class ObbyTask {
         return 1
     }
 
-    ; Where to click the search box: aura_search, or the box's "Search"
-    ; text when it reads more than SearchOffPx away (logged once).
+    static SearchPointMatches(p, hit) {
+        ; The placeholder is inset from the left edge, with room to type
+        ; to its right. A point left of that inset can hit the preview pane.
+        if (HasProp(hit, "l") && HasProp(hit, "t") && HasProp(hit, "r") && HasProp(hit, "b"))
+            return p.x >= hit.l - 24 && p.x <= hit.r + 300 && p.y >= hit.t - 10 && p.y <= hit.b + 10
+        return Abs(hit.x - p.x) <= ObbyTask.SearchOffPx && Abs(hit.y - p.y) <= ObbyTask.SearchOffPx
+    }
+
+    ; Use the placeholder as the click point when calibration misses the box.
     _SearchSpot(c) {
         p := c.aura_search
         if !IsObject(this._findFn)
@@ -1680,7 +1686,7 @@ class ObbyTask {
         try hit := this._findFn.Call(p.x + b.dx, p.y + b.dy, b.w, b.h, ObbyTask.SearchRe, 2)
         if !(IsObject(hit) && HasProp(hit, "x") && HasProp(hit, "y"))
             return p
-        if (Abs(hit.x - p.x) <= ObbyTask.SearchOffPx && Abs(hit.y - p.y) <= ObbyTask.SearchOffPx)
+        if ObbyTask.SearchPointMatches(p, hit)
             return p
         if !this._searchTold {
             this._searchTold := true

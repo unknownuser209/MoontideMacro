@@ -1120,6 +1120,8 @@ Test_Merchant_ShopTextHelpers() {
     ; what Windows OCR read off the clip's frames (2026-10-26)
     AssertEq(MerchantTask.Stock("Stock Left: IO"), 10, "I and O for 1 and 0")
     AssertEq(MerchantTask.Stock("Stocl< Left: O"), 0, "sold out, k misread")
+    ; a letter the font mixes up (6 or 8 read "B") after a digit: not "1"
+    AssertEq(MerchantTask.Stock("Stock Left: 1B"), "", "half a number is no number")
     AssertTrue(InStr(MerchantTask.Norm("LucI<Y Potion I Common"), MerchantTask.Norm("Lucky Potion")), "item title with k as I<")
     AssertTrue(RegExMatch("YOU purchased IO Lucky Potions", "i)purch[ao]sed"), "notice")
     AssertEq(MerchantTask.Stock(""), "", "unreadable stock")
@@ -2302,4 +2304,19 @@ Test_Merchant_SetToMaxReadsOnTheRealShop() {
     q := MerchantTask.Layout.qty
     t2 := Ocr.ReadFile(f, q.x - 230, mb.y, 460, mb.h, MerchantTask.SmallScale)
     AssertEq(RegExMatch(t2, MerchantTask.MaxRe), 0, "the amount box is not Set to Max: '" t2 "'")
+}
+
+; the same look-alikes the potion count knows (S = 5, B = 8 or 6) at every
+; other number read (2026-12-26, after a user's 'x 7539B')
+Test_Ocr_LookAlikeDigitsEverywhere() {
+    AssertEq(MerchantTask.Stock("Stock Left: 2S"), 25, "stock: S is 5")
+    AssertEq(MerchantTask.Stock("Stock Left: S"), 5, "stock: a lone S")
+    AssertEq(MerchantTask.Stock("Stock Left: 1B"), "", "stock: B is 6 or 8, no guess")
+    AssertEq(DailyQuestsTask.Count("S"), 5, "quest uses: S is 5")
+    AssertEq(DailyQuestsTask.Count("2S"), 25, "quest uses: 2S")
+    AssertTrue(RegExMatch("Use S Lucky Potion", DailyQuestsTask.UseRe), "the quest row matches")
+    AssertEq(MemoryMatchTask.ParseCooldown("1Sm 4Bs"), 15 * 60 + 48, "cooldown: S and B")
+    AssertEq(MemoryMatchTask.ParseCooldown("45S"), 45, "a capital unit S stays a unit")
+    AssertEq(MatchLogic.Key("Lucky Potion x2S"), "Lucky Potion|25", "match tile amount")
+    AssertEq(MatchLogic.Key("Lucky Potion x1B"), "Lucky Potion|18", "B: the same key on both cards")
 }

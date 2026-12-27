@@ -54,19 +54,20 @@ class MatchLogic {
             return ""
         amount := 1
         pos := 1, last := ""
-        while (pos := RegExMatch(text, "\d[\d,OoIl|]*", &m, pos)) {
+        while (pos := RegExMatch(text, "\d[\d,OoIl|SB]*", &m, pos)) {
             last := m[0]
             pos += m.Len
         }
         if (last != "") {
             d := StrReplace(last, ",")
             d := RegExReplace(RegExReplace(d, "[Oo]", "0"), "[Il|]", "1")
+            d := StrReplace(StrReplace(d, "S", "5", true), "B", "8", true)
             amount := Integer(SubStr(d, 1, 15))
         }
         tier := GameLists.MatchTier(text)
         if (tier <= GameLists.MatchRewards.Length)
             return GameLists.MatchRewards[tier][1] "|" amount
-        rest := RegExReplace(text, "[xX]?\d[\d,OoIl|]*")
+        rest := RegExReplace(text, "[xX]?\d[\d,OoIl|SB]*")
         rest := RegExReplace(rest, "(?<![A-Za-z])[xX](?![A-Za-z])")
         item := GameLists.Fold(rest)
         return item = "" ? "" : item "|" amount

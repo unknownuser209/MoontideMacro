@@ -228,7 +228,7 @@ class MemoryMatchTask {
     ; "45s", "1h", "03:12:09", "12:30" (MM:SS); O = 0 and I / l = 1 inside digits.
     static ParseCooldown(text) {
         t := String(text)
-        d := "[0-9OoIl|g]"
+        d := "[0-9OoIl|gSB]"
         if RegExMatch(t, "(?<![0-9A-Za-z])(" d "{1,2}):(" d "{2})(?::(" d "{2}))?(?![0-9A-Za-z:])", &m) {
             a := MemoryMatchTask._Num(m[1]), b := MemoryMatchTask._Num(m[2])
             c := (m[3] = "") ? 0 : MemoryMatchTask._Num(m[3])
@@ -252,9 +252,10 @@ class MemoryMatchTask {
     ; Digits with the game font's O = 0, I / l / | = 1; -1 without a real
     ; digit, except a two-letter look-alike ("Ilh" = 11h on the clip's button).
     static _Num(s) {
-        if (!RegExMatch(s, "\d") && !RegExMatch(s, "^[OoIl|g]{2}$"))
+        if (!RegExMatch(s, "\d") && !RegExMatch(s, "^[OoIl|gSB]{2}$"))
             return -1
         s := StrReplace(RegExReplace(RegExReplace(s, "[Oo]", "0"), "[Il|]", "1"), "g", "9", true)
+        s := StrReplace(StrReplace(s, "S", "5", true), "B", "8", true)
         return Integer(SubStr(s, 1, 9))
     }
 

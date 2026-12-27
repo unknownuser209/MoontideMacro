@@ -104,6 +104,31 @@ class ScrMappedFileIO extends RcFileWordIO {
     Ocr(x, y, w, h, scale := 1) => Ocr.ReadFile(this.path, x, y, w, h, scale)
 }
 
+Test_Screens_FisherSellFindsTheMiddleButtonOnRealDialog() {
+    data := FsMakeCfg()
+    try {
+        ScrnAt(0, 0, 1440, 1080, () => (
+            io := ScrFisherCloseIO("flarg_dialog_1440x1080", 720, 893),
+            task := SellTask(data.cfg, SchedState(), {io: io, log: (*) => 0}),
+            task._coords["sell"]["dialog"]["b"] := [1676, 1260],
+            AssertTrue(task._Dialog(SchedCtx()), "Sell Fish opened"),
+            AssertTrue(io.closed, "click was on Sell Fish instead of the old Leave point")))
+        ScrnAt(0, 0, 1440, 1080, () => (
+            io := ScrFisherCloseIO("world_hud_1440x1080", 970, 893),
+            task := SellTask(data.cfg, SchedState(), {io: io, log: (*) => 0}),
+            task._coords["sell"]["dialog"]["b"] := [1676, 1260],
+            AssertTrue(!task._Dialog(SchedCtx()), "unreadable options stop the interaction"),
+            AssertTrue(!io.closed, "no fallback click at Leave")))
+        ScrnAt(0, 0, 1440, 1080, () => (
+            shop := ScrMappedFileIO("fishing_shop_sell_1440x1080"),
+            task := SellTask(data.cfg, SchedState(), {io: shop, log: (*) => 0}),
+            AssertTrue(task._SellOptionReads([700, 1078], false), "Sell is verified"),
+            AssertTrue(task._SellOptionReads([904, 1080], true), "Sell All is verified"),
+            AssertTrue(!task._SellOptionReads([904, 1080], false), "Sell All is refused in selected mode")))
+    } finally
+        FsClean(data.dir)
+}
+
 Test_Screens_4By3_SellClosesTheRealShopAndDialog() {
     data := FsMakeCfg()
     try {

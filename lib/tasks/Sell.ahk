@@ -386,17 +386,26 @@ class SellTask {
     _Dialog(ctx) {
         dlg := this._coords["sell"]["dialog"]
         io := this.deps.io
-        a := dlg["a"]
-        p := Screen.FisherDialog(a[1], a[2])
-        io.MoveTo(p.x, p.y)
-        if !io.Wait(Lag.Ms(dlg["aGapMs"]), ctx)
+        if !this._SkipText(ctx)
             return false
-        Loop dlg["aClicks"] {
-            io.ClickHere()
-            if !io.Wait(Lag.Ms(A_Index < dlg["aClicks"] ? dlg["aGapMs"] : dlg["aAfterMs"]), ctx)
-                return false
-        }
         p := Screen.FisherDialog(dlg["b"][1], dlg["b"][2])
+        if HasMethod(io, "FindWord") {
+            ; The row shifts with the Roblox window. Find the Sell Fish
+            ; label, even when OCR puts all three buttons on one line.
+            Loop 6 {
+                hit := io.FindWord(490, p.y - 95, 1580, 190, "i)\bse[lI1]{2}\s*f[iIl1]sh\b", "i)\b(?:se[lI1]{2}|f[iIl1]sh)\b", 2)
+                if IsObject(hit)
+                    return FishLogic.ClickAt(io, ctx, [hit.x, hit.y], dlg["bPreMs"], dlg["bAfterMs"])
+                if (A_Index < 6 && !io.Wait(Lag.Ms(150), ctx))
+                    return false
+            }
+            ; native 1440p: the point was measured there and sold for weeks
+            ; (live 2026-12-20..23: 1956 unread dialogs, the trip repeated)
+            if !Screen.Native() {
+                this.deps.log.Call("sell: Sell Fish did not read in Captain Flarg's dialog; no choice clicked")
+                return false
+            }
+        }
         return FishLogic.ClickAt(io, ctx, [p.x, p.y], dlg["bPreMs"], dlg["bAfterMs"])
     }
 
@@ -424,6 +433,11 @@ class SellTask {
     ; The second look at the popup (after a 1x read missed it): its text read
     ; at scale 2 (t2), or its Cancel button's label (tCancel).
     static PopupSecond(t2, tCancel) => SellTask.Seen(SellTask.ShopChecks.popup, t2) || RegExMatch(tCancel, SellTask.CancelRe) > 0
+
+    _SellOptionReads(pt, all) {
+        text := this.deps.io.Ocr(pt[1] - 90, pt[2] - 24, 180, 48, 2)
+        return RegExMatch(Trim(text), all ? "i)^se[lI1]{2}\s+a[lI1]{2}$" : "i)^se[lI1]{2}$") > 0
+    }
 
     ; the Fishing Shop's fish coin balance, right of its icon. OCR garbles the
     ; game font's cyan digits ("1,12anao"), so their shapes are matched
@@ -521,6 +535,10 @@ class SellTask {
             p1 := A_TickCount
             if !FishLogic.ClickAt(io, ctx, lp["item"], lp["itemPreMs"], lp["itemPostMs"])
                 return -1
+            if (sold = 0 && HasMethod(io, "FindWord") && !this._SellOptionReads(option, opt.sellAll)) {
+                d.log.Call("sell: the configured " (opt.sellAll ? "Sell All" : "Sell") " button could not be verified; nothing sold")
+                break
+            }
             if !FishLogic.ClickAt(io, ctx, option, lp["optionPreMs"], 0)
                 return -1
             p2 := A_TickCount

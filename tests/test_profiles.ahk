@@ -329,3 +329,10 @@ Test_Profiles_RarityThresholdsShared() {
         try DirDelete(src, true)
     }
 }
+
+Test_Profiles_MemoryMatchOnlyStopsTheDailyBuy() {
+    found := false
+    for kv in Profiles.Settings("Memory Match only")
+        found := found || (kv[1] = "Craft.daily" && kv[2] = 0)
+    AssertTrue(found, "no Fisher trip for the daily potions either")
+}

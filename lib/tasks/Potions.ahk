@@ -278,6 +278,7 @@ class PotionsTask {
         this.name := "potions"
         this.priority := 1
         this._cfg := d["cfg"]
+        this._countAsSix := "", this._beforeSix := ""
         this._safety := d["safety"]
         this._state := d["state"]
         this._wh := d.Has("wh") ? d["wh"] : ""
@@ -353,6 +354,7 @@ class PotionsTask {
             && Biomes.Norm(old.biome) == Biomes.Norm(biome))
             return
         this._pending := {biome: String(biome), ts: String(ts)}
+        this._QuestDropped(old)
         if IsObject(old) {
             this._CloseInterruptedEvent(old)
             this._Report(old.biome, "(all)", "skip", "superseded", "", "", "", this._IsDry())
@@ -376,9 +378,18 @@ class PotionsTask {
     CanRun(state) => IsObject(this._pending)
     HasPending() => IsObject(this._pending)
 
+    ; DailyQuests counts a queued quest as handed over for the day: one
+    ; dropped before it ran must be asked for again
+    onQuestDropped := ""
+    _QuestDropped(ev) {
+        if (IsObject(ev) && ev.HasOwnProp("quest") && IsObject(this.onQuestDropped))
+            try (this.onQuestDropped)()
+    }
+
     CancelPending() {
         ev := this._pending
         this._pending := ""
+        this._QuestDropped(ev)
         if IsObject(ev)
             this._CloseInterruptedEvent(ev)
     }
@@ -669,6 +680,17 @@ class PotionsTask {
                 }
                 after := this._ReadCount(cal, idx, waited ? ctx : "")
                 lastOne := false
+                ; OCR writes "B" for a 6 as well as for an 8 (a user's run,
+                ; 2026-12-26: 75397, one Use, 75396 read 'x 7539B' -> 75398,
+                ; all potion use stopped). One 6 less is the same one Use.
+                if !this._safety.VerifyConsumed(before, after) {
+                    for pair in [[before, this._countAsSix], [this._beforeSix, after], [this._beforeSix, this._countAsSix]] {
+                        if this._safety.VerifyConsumed(pair[1], pair[2]) {
+                            before := pair[1], after := pair[2]
+                            break
+                        }
+                    }
+                }
                 if !this._safety.VerifyConsumed(before, after) {
                     if !this._LastOneGone(info, cal, idx, before, after) {
                         this._Report(biome, id, "used_unverified", "verify_failed", before, after, "count reads " this._lastCount, dry)
@@ -772,6 +794,7 @@ class PotionsTask {
         }
         ; 4. owned count (two agreeing reads), plan what is left
         before := this._ReadCount(cal, idx, ctx)
+        this._beforeSix := this._countAsSix
         if this._Stopped(ctx)
             return done(this._Stop(biome, id, "aborted", before, dry))
         plan := this._safety.Plan(id, wantLeft, key, before)
@@ -1194,6 +1217,7 @@ class PotionsTask {
         pad := PotionsTask.CountPad
         p := {x: r.x - pad.x, y: r.y - pad.y, w: r.w + 2 * pad.x, h: r.h + 2 * pad.y}
         a := "", b := ""
+        this._countAsSix := ""
         try a := String(this._digitsFn.Call(p))
         this._Wait("countReread", ctx)
         try b := String(this._digitsFn.Call(p))
@@ -1207,6 +1231,7 @@ class PotionsTask {
         pa := PotionsTask.ParseCount(a), pb := PotionsTask.ParseCount(b)
         if (RegExMatch(pa, "^\d{1,9}$") && pa == pb) {
             this._lastCount := "'" PotionsTask._Flat(a) "' / '" PotionsTask._Flat(b) "'"
+            this._countAsSix := InStr(a, "B", true) ? PotionsTask.ParseCount(StrReplace(a, "B", "6", true)) : ""
             return pa
         }
         a2 := this._Ocr(r)
@@ -1214,7 +1239,10 @@ class PotionsTask {
         b2 := this._Ocr(r)
         pa := PotionsTask.ParseCount(a2), pb := PotionsTask.ParseCount(b2)
         this._lastCount := "'" PotionsTask._Flat(a) "' / '" PotionsTask._Flat(b) "' (ink), '" PotionsTask._Flat(a2) "' / '" PotionsTask._Flat(b2) "'"
-        return (RegExMatch(pa, "^\d{1,9}$") && pa == pb) ? pa : ""
+        if !(RegExMatch(pa, "^\d{1,9}$") && pa == pb)
+            return ""
+        this._countAsSix := InStr(a2, "B", true) ? PotionsTask.ParseCount(StrReplace(a2, "B", "6", true)) : ""
+        return pa
     }
 
     _InkOcr(rect) {

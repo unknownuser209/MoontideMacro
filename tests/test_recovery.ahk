@@ -909,3 +909,12 @@ Test_Recovery_Offline_ANewOutageWaitsAgain() {
     rig.task.Run(rig.Ctx())
     AssertEq(rig.runs.Length, 0, "a new outage: waiting again")
 }
+
+; a user's "Mouse locked" (2026-12-24) said nothing about which window: the
+; report carries what failed
+Test_Recovery_UnlockSaysWhy() {
+    rig := RcRig()
+    rig.task.RequestUnlock("4 in a row: aura search 4")
+    rig.task.Run(rig.Ctx())
+    AssertTrue(InStr(rig.AllText(), "What failed: 4 in a row: aura search 4") > 0, "the cause is told")
+}
