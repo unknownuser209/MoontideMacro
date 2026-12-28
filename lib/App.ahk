@@ -2576,9 +2576,13 @@ class App {
                 WinActivate("ahk_exe RobloxPlayerBeta.exe")
                 WinWaitActive("ahk_exe RobloxPlayerBeta.exe", , 2)
                 Sleep(250)
+                ; F11 goes to whatever is in front: never press it elsewhere
+                if !WinActive("ahk_exe RobloxPlayerBeta.exe")
+                    return "Roblox did not come to the front. Click it and press F11."
                 Send("{F11}")
+                return "Pressed F11 in Roblox. When it is fullscreen, press F2."
             }
-            return "Pressed F11 in Roblox. When it is fullscreen, press F2."
+            return "Roblox did not come to the front. Click it and press F11."
         }
         return ""
     }

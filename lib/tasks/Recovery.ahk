@@ -129,6 +129,14 @@ class RecoveryTask {
         this._procsFn := TaskEnv.Dep(deps, "procs", "")
         if !IsObject(this._procsFn)
             this._procsFn := (name) => ProcessExist(name)
+        ; browser windows (their front tab's title); a fake Run has none
+        this._tabsFn := TaskEnv.Dep(deps, "tabs", "")
+        if !IsObject(this._tabsFn)
+            this._tabsFn := IsObject(TaskEnv.Dep(deps, "run", "")) ? (() => []) : (() => RecoveryTask._BrowserTabs())
+        this._closeTabFn := TaskEnv.Dep(deps, "closeTab", "")
+        if !IsObject(this._closeTabFn)
+            this._closeTabFn := (hwnd, title) => RecoveryTask._CloseTab(hwnd, title)
+        this._tabsBefore := ""      ; titles up before the link was opened
         this._readyFn := TaskEnv.Dep(deps, "gameReady", "")
         if !IsObject(this._readyFn)
             this._readyFn := () => this._ReadGameHud()
@@ -178,6 +186,7 @@ class RecoveryTask {
         this._windowTimeoutTold := false
         this._pendingWindow := false, this._stalePlayer := 0
         this._offlineAt := "", this._stuckHold := 0
+        this._tabsBefore := ""
     }
 
     ; App, on a join seen live: a fresh client, so a disconnect screen seen
@@ -606,6 +615,89 @@ class RecoveryTask {
         return (this._activeFn)() ? true : false
     }
 
+    ; Once in the game, close the browser tab the link opened (memory). Only a
+    ; front tab that names Roblox, in a window that has more Roblox tabs than
+    ; before the link was opened (or, where tabs cannot be counted, a title
+    ; that was not up then). -> true a browser was brought forward.
+    _CloseJoinTab() {
+        before := this._tabsBefore
+        this._tabsBefore := ""
+        if !IsObject(before)
+            return false
+        try for t in (this._tabsFn)() {
+            if !InStr(t.title, "Roblox")
+                continue
+            n := t.HasOwnProp("n") ? t.n : -1
+            had := before.counts.Has(t.hwnd) ? before.counts[t.hwnd] : 0
+            if ((n >= 0 && had >= 0) ? n <= had : before.titles.Has(t.title))
+                continue
+            this._env.Log((this._closeTabFn)(t.hwnd, t.title)
+                ? "recovery: closed the browser tab used to join"
+                : "recovery: could not close the browser tab used to join")
+            return true
+        }
+        return false
+    }
+
+    static Browsers := ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"]
+
+    static _BrowserTabs() {
+        tabs := []
+        for exe in RecoveryTask.Browsers
+            for hwnd in WinGetList("ahk_exe " exe)
+                try tabs.Push({hwnd: hwnd, title: WinGetTitle(hwnd), n: RecoveryTask._RobloxTabs(hwnd)})
+        return tabs
+    }
+
+    ; How many of the window's tabs name Roblox (UI Automation), -1 unknown.
+    ; vtable: IUIAutomation 6 ElementFromHandle, 23 CreatePropertyCondition;
+    ; element 6 FindAll, 23 get_CurrentName; array 3 Length, 4 GetElement.
+    static _RobloxTabs(hwnd) {
+        try {
+            uia := ComObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", "{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")
+            ComCall(6, uia, "ptr", hwnd, "ptr*", &el := 0)
+            root := ComValue(13, el)
+            v := Buffer(24, 0)                  ; VARIANT VT_I4 50019 = TabItem
+            NumPut("ushort", 3, v), NumPut("int", 50019, v, 8)
+            ComCall(23, uia, "int", 30003, "ptr", v, "ptr*", &pc := 0)
+            cond := ComValue(13, pc)
+            ComCall(6, root, "int", 4, "ptr", cond, "ptr*", &pa := 0)
+            arr := ComValue(13, pa)
+            ComCall(3, arr, "int*", &len := 0)
+            if !len
+                return -1                       ; no tab strip to read
+            n := 0
+            Loop len {
+                ComCall(4, arr, "int", A_Index - 1, "ptr*", &pe := 0)
+                item := ComValue(13, pe)
+                ComCall(23, item, "ptr*", &bs := 0)
+                n += InStr(StrGet(bs, "UTF-16"), "Roblox") ? 1 : 0
+                DllCall("oleaut32\SysFreeString", "ptr", bs)
+            }
+            return n
+        }
+        return -1
+    }
+
+    ; Ctrl+W, only with that window in front and still on that tab. Live
+    ; 2026-12-28: sent right as a minimized Brave came up, the key did nothing;
+    ; so it settles first, and true means the tab is really gone.
+    static _CloseTab(hwnd, title) {
+        WinActivate(hwnd)
+        if !WinWaitActive(hwnd, , 2)
+            return false
+        Sleep(700)
+        if (!WinActive(hwnd) || WinGetTitle(hwnd) != title)
+            return false
+        n := RecoveryTask._RobloxTabs(hwnd)
+        Send("^w")
+        Sleep(800)
+        if !WinExist(hwnd)
+            return true                     ; it was the window's only tab
+        after := RecoveryTask._RobloxTabs(hwnd)
+        return (n >= 0 && after >= 0) ? after < n : WinGetTitle(hwnd) != title
+    }
+
     ; Roblox must own the keyboard before any key/click. -> false (hold, once-
     ; per-key errors webhook) when it does not.
     _FocusOk() {
@@ -770,6 +862,14 @@ class RecoveryTask {
         ; roll (2026-10-31: a Medal clip after every rejoin): quiet from the
         ; launch through the window wait, and again once it is in
         Auras.Quiet(RecoveryTask.WindowWaitMs + this._Cfg("loadSec", 20) * 1000 + Auras.JoinQuietMs)
+        ; kept over failed attempts: their tabs are ours too
+        if !IsObject(this._tabsBefore) {
+            this._tabsBefore := {titles: Map(), counts: Map()}
+            try for t in (this._tabsFn)() {
+                this._tabsBefore.titles[t.title] := true
+                this._tabsBefore.counts[t.hwnd] := t.HasOwnProp("n") ? t.n : -1
+            }
+        }
         try {
             (this._runFn)(link)
         } catch Any {
@@ -896,6 +996,11 @@ class RecoveryTask {
         }
         if focused.ShouldStop()
             return false
+        if this._CloseJoinTab() {
+            ; the browser had the front for the key: back to the game
+            if (!this._FocusOk() || !env.Wait(500, ctx))
+                return false
+        }
         if test {
             env.Log("recovery: game HUD verified; launch test passed")
             this._pendingWindow := false

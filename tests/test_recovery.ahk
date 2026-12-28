@@ -102,6 +102,7 @@ class RcRig {
         this.f11Works := true       ; an F11 makes it fullscreen
         this.gameReady := () => (this.io.Count("c") > 0 || this.clock.t >= this.windowAt + 50000)
         this.state := SchedState()
+        this.tabs := [], this.closedTabs := []
         rig := this
         this.task := RecoveryTask({
             cfg: RcCfg(link, cfgExtra),
@@ -118,6 +119,8 @@ class RcRig {
             client: () => (rig.f11Works && rig.io.Count("d:F11") = 1) ? "ok" : rig.client,
             procs: (name) => (name = rig.updateName && rig.clock.t < rig.updateUntil),
             close: () => (rig.closes++, rig.win := false, true),
+            tabs: () => rig.tabs,
+            closeTab: (hwnd, title) => (rig.closedTabs.Push(hwnd), true),
             run: (target) => (rig.runs.Push(target), rig.windowAt := rig.clock.t + rig.openMs, rig.win := true)
         })
     }
@@ -313,6 +316,39 @@ Test_Recovery_Rejoin_Timeout() {
     AssertEq(rig.task.CanRun(rig.state), false, "held after failure")
     rig.clock.t += RecoveryTask.RetryMs
     AssertEq(rig.task.CanRun(rig.state), true, "retry allowed later")
+}
+
+Test_Recovery_Rejoin_ClosesTheTabItJoinedFrom() {
+    rig := RcRig()
+    rig.win := false
+    mine := {hwnd: 1, title: "Sol's RNG wiki - Roblox - Brave"}
+    rig.tabs := [mine]
+    rig.task._runFn := (target) => (rig.runs.Push(target), rig.windowAt := rig.clock.t + rig.openMs, rig.win := true
+        , rig.tabs := [mine, {hwnd: 2, title: "Sol's RNG - Roblox - Brave"}, {hwnd: 3, title: "Inbox - Brave"}])
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "rejoined")
+    AssertEq(rig.closedTabs.Length, 1, "one tab closed")
+    AssertEq(rig.closedTabs[1], 2, "the new Roblox tab, never one that was already open")
+}
+
+; live 2026-12-28: an earlier join's tab was still in front, so the new one had
+; the same title; the window's Roblox tab count shows there is a new one
+Test_Recovery_Rejoin_SameTitleAsAnOlderTabStillCloses() {
+    rig := RcRig()
+    rig.win := false
+    title := "Sol's RNG - Roblox - Brave"
+    rig.tabs := [{hwnd: 2, title: title, n: 1}]
+    rig.task._runFn := (target) => (rig.runs.Push(target), rig.windowAt := rig.clock.t + rig.openMs, rig.win := true
+        , rig.tabs := [{hwnd: 2, title: title, n: 2}])
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "rejoined")
+    AssertEq(rig.closedTabs.Length, 1, "the added tab closed")
+}
+
+Test_Recovery_Rejoin_NoNewRobloxTabClosesNothing() {
+    rig := RcRig()
+    rig.win := false
+    rig.tabs := [{hwnd: 1, title: "Games - Roblox - Brave"}]
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "rejoined")
+    AssertEq(rig.closedTabs.Length, 0, "nothing closed")
 }
 
 Test_Recovery_Rejoin_StalledBrowserUsesDirectPrivateLink() {
