@@ -209,7 +209,7 @@ class TaskEnv {
     InvOpen(tabPt) {
         if !IsObject(tabPt)
             return false
-        if !RegExMatch((this.ocrFn)(tabPt.x - 90, tabPt.y - 25, 180, 50, 2), "i)item|gear")
+        if !Input.InventoryPanelRead(this.ocrFn, tabPt)
             return false
         UiStuck.Ok("inventory")                 ; its tabs read: the inventory works
         CalHealth.Ok("inv_items_tab", tabPt)    ; (only when it is the recording)

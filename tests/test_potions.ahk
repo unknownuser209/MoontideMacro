@@ -634,6 +634,18 @@ Test_Pt_SearchTypedPerChar() {
         r.Done()
 }
 
+Test_Pt_RehearsalInNormalBiomeWithLivePotionsStillCannotConsume() {
+    r := PtRig(Map("dryRun", 0))
+    try {
+        r.state.biome := "NORMAL", r.state.rareActive := false
+        r.task.Rehearse("GLITCHED", r.ctx)
+        AssertEq(r.game.UseClicks(), 0, "never clicks Use")
+        AssertEq(r.BiomeUses("Lucky Potion"), 0, "records no use")
+        AssertTrue(!r.safety.IsEventOpen("GLITCHED|REHEARSAL"), "never claims an event")
+        AssertTrue(r.wh.Has("potions", "would use"), "the inventory and amount checks ran")
+    } finally r.Done()
+}
+
 Test_Pt_DryRunNeverClicksUseNorRecords() {
     r := PtRig(Map("dryRun", 1))
     try {

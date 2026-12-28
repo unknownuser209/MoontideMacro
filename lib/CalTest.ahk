@@ -96,7 +96,6 @@ class CalTest {
     ; the storage's title found anywhere in the middle of the screen
     static TitleRe := "i)aur[ao]\s*st[o0]r[ao]g"
     static TitleArea := {l: 600, t: 150, r: 2000, b: 800}
-    static TabsRe := "i)item|gear"
 
     ; the Screen mode each step's window maps in
     static ModeOf(id) => Calibrate.ModeOf(id)
@@ -809,7 +808,7 @@ class CalLive {
     }
 
     ; the inventory's tab labels around a tab point, at 2x (TaskEnv.InvOpen)
-    TabsRead(tab) => RegExMatch(this.Ocr("C", tab.x - 90, tab.y - 25, 180, 50, 2), CalTest.TabsRe) > 0
+    TabsRead(tab) => Input.InventoryPanelRead((x, y, w, h, scale) => this.Ocr("C", x, y, w, h, scale), tab)
 
     ; the Aura Storage's title over aura_search (ObbyTask._Open)
     TitleRead(srch) {

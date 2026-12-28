@@ -84,7 +84,7 @@ Test_RecoveryFix_LimboLeaveInTheAppOpensTheLinkOnce() {
     rec := RecoveryTask({cfg: RcCfg("https://www.roblox.com/games/1/x?privateServerLinkCode=SECRET123")
         , webhook: hook, log: (s) => 0, io: io, cal: RcCal(), now: () => clock.t
         , hwnd: () => RfWin(t, clock, openAt), active: () => t.rb.win != 0, focus: () => true
-        , ocr: (x, y, w, h, scale := 1) => "", procs: (name) => false
+        , ocr: (x, y, w, h, scale := 1) => "", procs: (name) => false, gameReady: () => true
         , close: () => (t.rb.win := 0, t.app.Tick(), true)
         , run: (l) => (runs.Push(l), openAt[1] := clock.t + 5000)})
     limbo := AppFakeTask("limbo", 98, true, (self, ctx) => (self.can := false, self.ok := t.app._ToIsland(ctx), self.stop := ctx.ShouldStop()))
@@ -277,7 +277,7 @@ Test_RecoveryFix_LimboLeaveIsNotHaltedByTheMonitor() {
     rec := RecoveryTask({cfg: RcCfg("https://www.roblox.com/games/1/x?privateServerLinkCode=SECRET123")
         , webhook: hook, log: (s) => 0, io: io, cal: RcCal(), now: () => clock.t
         , hwnd: () => RfWin(t, clock, openAt), active: () => t.rb.win != 0, focus: () => true
-        , ocr: (x, y, w, h, scale := 1) => "", procs: (name) => false
+        , ocr: (x, y, w, h, scale := 1) => "", procs: (name) => false, gameReady: () => true
         , close: () => (t.rb.win := 0, t.app.Tick(), true)
         , run: (l) => (runs.Push(l), openAt[1] := clock.t + 5000)})
     limbo := AppFakeTask("limbo", 98, true, (self, ctx) => (self.can := false, self.ok := t.app._ToIsland(ctx), self.stop := ctx.ShouldStop()))

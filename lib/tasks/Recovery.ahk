@@ -51,10 +51,11 @@
 ;     (once until a rejoin works), no pause, and no more attempts until the
 ;     oldest one leaves the window. On the disconnect screen the old client is closed first
 ;     (close(), then wait up to CloseWaitMs for the window to go). Then
-;     Run(link), wait up to WindowWaitMs (90 s, polled, aborts on
-;     ctx.ShouldStop) for the window, wait Recovery.loadSec (20) for the game
-;     to load, Roblox.Focus, Input.ResetToSpawn. Timeout -> errors webhook,
-;     hold RetryMs.
+;     Open the web link and wait up to WindowWaitMs (90 s, aborts on Stop).
+;     If neither player nor launcher starts, try a recognised private invite
+;     directly in Roblox once within that wait. Then wait for the title,
+;     focus Roblox and reset to spawn. A window timeout holds RetryMs and
+;     reports once until a rejoin works or the macro is restarted.
 ;   Stuck: Roblox.Focus, Input.ResetToSpawn, then errors webhook and progress
 ;     clock restart (an aborted/unfocused reset does neither); the
 ;     scheduler re-paths (fishing resumes by itself).
@@ -88,6 +89,7 @@
 
 class RecoveryTask {
     static WindowWaitMs := 90000
+    static BrowserHandoffMs := 30000
     static UpdateMaxMs := 600000    ; most time a Roblox update may add to the window wait
     static TitleWaitMs := 30000    ; past loadSec: the title screen shows within this
     static TitlePollMs := 1000
@@ -117,7 +119,7 @@ class RecoveryTask {
             this._activeFn := () => (h := Roblox.Hwnd()) && WinActive("ahk_id " h)
         this._runFn := TaskEnv.Dep(deps, "run", "")
         if !IsObject(this._runFn)
-            this._runFn := (target) => Run(target)
+            this._runFn := (target) => RecoveryTask._Launch(target)
         this._clientFn := TaskEnv.Dep(deps, "client", "")
         if !IsObject(this._clientFn)
             this._clientFn := () => Roblox.ClientOk()
@@ -126,8 +128,12 @@ class RecoveryTask {
             this._focusFn := () => Roblox.Focus()
         this._procsFn := TaskEnv.Dep(deps, "procs", "")
         if !IsObject(this._procsFn)
-            this._procsFn := (name) => ProcessExist(name) ? true : false
+            this._procsFn := (name) => ProcessExist(name)
+        this._readyFn := TaskEnv.Dep(deps, "gameReady", "")
+        if !IsObject(this._readyFn)
+            this._readyFn := () => this._ReadGameHud()
         this._closeFn := TaskEnv.Dep(deps, "close", "")
+        this._closeStaleFn := IsObject(this._closeFn) ? ((pid) => (this._closeFn)()) : ((pid) => RecoveryTask._CloseRoblox(, pid))
         if !IsObject(this._closeFn)
             this._closeFn := () => RecoveryTask._CloseRoblox()
         this._netFn := TaskEnv.Dep(deps, "net", "")
@@ -148,6 +154,9 @@ class RecoveryTask {
         this._holdUntil := 0
         this._attempts := []        ; ms of each Run(link) call
         this._limitTold := false    ; the rejoin limit was reported (until a rejoin works)
+        this._windowTimeoutTold := false
+        this._pendingWindow := false
+        this._stalePlayer := 0
         this._leaving := false      ; ReturnToIsland: close the healthy client too
         this._ghosting := false     ; rejoining out of a ghost server: close its client too
         this._unlock := false       ; App: the mouse stays locked (stacked game windows): rejoin
@@ -166,6 +175,8 @@ class RecoveryTask {
         this._discSeen := false, this._discFake := false, this._discAt := ""
         this._unlock := false, this._ghostTold := false
         this._attempts := [], this._holdUntil := 0, this._limitTold := false
+        this._windowTimeoutTold := false
+        this._pendingWindow := false, this._stalePlayer := 0
         this._offlineAt := "", this._stuckHold := 0
     }
 
@@ -205,7 +216,7 @@ class RecoveryTask {
             return false
         if !RecoveryTask.LinkOk(this._Link())
             return false
-        return (this._discSeen || this._unlock || this._Ghost(IsObject(state) ? state : this._state)) ? true : false
+        return (this._pendingWindow || this._discSeen || this._unlock || this._Ghost(IsObject(state) ? state : this._state)) ? true : false
     }
 
     ; Dev tools: act as if the disconnect screen were up, so the next tick
@@ -284,6 +295,39 @@ class RecoveryTask {
             && !RegExMatch(link, "[\s`"<>``\\|^]"))
     }
 
+    ; Build a direct launch only from a recognised private-server URL. A
+    ; share code is an invite token, not a legacy privateServerLinkCode.
+    static DirectPrivateLink(link) {
+        link := RecoveryTask.FixLink(link)
+        if !RecoveryTask.LinkOk(link) || !RegExMatch(link, "i)^https://www\.roblox\.com/([^?#]+)\?([^#]+)", &url)
+            return ""
+        params := Map()
+        params.CaseSense := "Off"
+        for part in StrSplit(url[2], "&") {
+            kv := StrSplit(part, "=", , 2)
+            if (kv.Length != 2)
+                continue
+            if params.Has(kv[1])
+                return ""                         ; ambiguous: keep the original web link
+            params[kv[1]] := kv[2]
+        }
+        if (RTrim(url[1], "/") = "share" && params.Get("type", "") = "Server"
+            && RegExMatch(params.Get("code", ""), "^[A-Za-z0-9_-]+$"))
+            return "roblox://navigation/share_links?code=" params["code"] "&type=Server"
+        if (RegExMatch(url[1], "i)^games/([1-9][0-9]*)(?:/[^/]*)?/?$", &game)
+            && RegExMatch(params.Get("privateServerLinkCode", ""), "^[A-Za-z0-9_-]+$"))
+            return "roblox://placeId=" game[1] "&linkCode=" params["privateServerLinkCode"]
+        return ""
+    }
+
+    static _Launch(target) {
+        ; Avoid opening Windows' app chooser on PCs without the desktop
+        ; protocol registered. Recovery can keep waiting for the web launch.
+        if (InStr(target, "roblox://") = 1 && RegRead("HKCR\roblox\shell\open\command", , "") = "")
+            throw Error("Roblox protocol handler is not registered")
+        Run(target)
+    }
+
     ; any HTTP answer from roblox.com = online
     static Online() {
         try {
@@ -306,7 +350,7 @@ class RecoveryTask {
         this._state := state
         now := env.Now()
         this._Observe(state, now)
-        if this._Disconnected()
+        if (this._pendingWindow || this._Disconnected())
             return now >= this._holdUntil
         ; a ghost server can only be left with a usable private server link:
         ; without one the task interrupted fishing every minute only to
@@ -336,7 +380,7 @@ class RecoveryTask {
         state := this._state
         now := env.Now()
         this._leftSpot := false
-        if this._Disconnected() {
+        if (this._pendingWindow || this._Disconnected()) {
             ok := this._Rejoin(ctx)
             if ok
                 this._unlock := false               ; a fresh client: nothing left locked
@@ -503,11 +547,17 @@ class RecoveryTask {
         }
     }
 
-    static _CloseRoblox(api := "") {
+    static _CloseRoblox(api := "", stalePid := 0) {
         RecoveryTask.TrayEnded := 0
         if !IsObject(api)
             api := RecoveryTask._RealCloseApi()
         h := api.hwnd()
+        if stalePid {
+            if (h || api.procExist(Roblox.Exe) != stalePid)
+                return false
+            api.procClose(stalePid)
+            return !api.procWait(stalePid, RecoveryTask.ExitWaitSec)
+        }
         if !h
             return true
         pid := 0
@@ -583,8 +633,21 @@ class RecoveryTask {
     ; ---- rejoin ---------------------------------------------------------------
 
     ; -> true when the window is back and the game was reset to spawn.
-    _Rejoin(ctx) {
+    TestLaunch(ctx) {
+        if ((this._hwndFn)() || (this._procsFn)(Roblox.Exe) || this._Updating()) {
+            this._env.Log("Close Roblox before testing a fresh launch.")
+            return false
+        }
+        return this._Rejoin(ctx, true)
+    }
+
+    _Rejoin(ctx, test := false) {
         env := this._env
+        if this._pendingWindow {
+            if (this._hwndFn)()
+                return this._FinishJoin(ctx, test)
+            this._pendingWindow := false
+        }
         link := this._Link()
         if (link = "") {
             this._holdUntil := env.Now() + RecoveryTask.RetryMs
@@ -650,6 +713,22 @@ class RecoveryTask {
             }
         }
         this._offlineAt := ""
+        if (this._stalePlayer && !(this._hwndFn)() && !this._Updating()
+            && (this._procsFn)(Roblox.Exe) = this._stalePlayer) {
+            env.Log("recovery: clearing the windowless player left by the previous timeout")
+            cleared := false
+            try cleared := (this._closeStaleFn)(this._stalePlayer)
+            if (this._hwndFn)() {
+                this._pendingWindow := true
+                return this._FinishJoin(ctx, test)
+            }
+            if (!cleared && (this._procsFn)(Roblox.Exe) = this._stalePlayer) {
+                this._holdUntil := env.Now() + RecoveryTask.RetryMs
+                env.Log("recovery: the windowless player is still running; waiting before retrying")
+                return false
+            }
+        }
+        this._stalePlayer := 0
         this._attempts.Push(now)
         RecoveryTask.TrayEnded := 0
         if ((this._discSeen || this._leaving || this._ghosting || this._unlock) && (this._hwndFn)()) {
@@ -701,13 +780,19 @@ class RecoveryTask {
             return false
         }
 
-        deadline := env.Now() + Lag.Ms(RecoveryTask.WindowWaitMs)      ; laggy PC mode: longer
         lastTick := env.Now()
+        deadline := lastTick + Lag.Ms(RecoveryTask.WindowWaitMs)      ; laggy PC mode: longer
+        handoffAt := lastTick + Lag.Ms(RecoveryTask.BrowserHandoffMs)
+        direct := RecoveryTask.DirectPrivateLink(link)
+        sawPlayer := false
         updMs := 0
         updTold := false
         while !(this._hwndFn)() {
             tick := env.Now()
-            if (updMs < RecoveryTask.UpdateMaxMs && this._Updating()) {
+            player := (this._procsFn)(Roblox.Exe)
+            sawPlayer := sawPlayer || player
+            updating := this._Updating()
+            if (updMs < RecoveryTask.UpdateMaxMs && updating) {
                 if !updTold {
                     updTold := true
                     env.Log("recovery: Roblox is updating - waiting for it to finish")
@@ -717,16 +802,55 @@ class RecoveryTask {
                 deadline += tick - lastTick      ; update time is not a failed wait
             }
             lastTick := tick
-            if (env.Now() >= deadline) {
+            if (tick >= deadline) {
                 this._holdUntil := env.Now() + RecoveryTask.RetryMs
-                env.Log("recovery: Roblox window did not appear in " Lag.Ms(RecoveryTask.WindowWaitMs) // 1000 " s")
-                env.Report("errors", "Recovery failed", "Roblox window did not appear within " Lag.Ms(RecoveryTask.WindowWaitMs) // 1000 " s")
+                if !updating
+                    this._stalePlayer := player
+                reason := updating ? "the Roblox launcher was still running"
+                    : sawPlayer ? "the Roblox player started but never showed a detectable window"
+                    : "the Roblox player never started; check that the private server link opens Roblox on this PC"
+                msg := "Roblox window did not appear within " (Lag.Ms(RecoveryTask.WindowWaitMs) // 1000) " s of launch time: " reason
+                env.Log("recovery: " msg)
+                if !this._windowTimeoutTold {
+                    this._windowTimeoutTold := true
+                    env.Report("errors", "Recovery failed", msg)
+                }
                 return false
+            }
+            ; Dec 28: repeated browser launches ran out the full wait with
+            ; no window. Give Windows one direct handoff within the same
+            ; attempt, only when neither the launcher nor the player is up.
+            if (direct != "" && tick >= handoffAt && !player && !updating) {
+                if (IsObject(ctx) && ctx.ShouldStop())
+                    return false
+                if (this._hwndFn)()
+                    break
+                env.Log("recovery: no Roblox client yet after opening the link; trying the Roblox app directly")
+                try (this._runFn)(direct)
+                catch Any
+                    env.Log("recovery: Windows could not open the Roblox app directly")
+                direct := ""
             }
             if !env.Wait(1000, ctx)
                 return false
         }
-        if !this._Fullscreen(ctx)
+        this._pendingWindow := true
+        env.Log("recovery: Roblox window opened")
+        return this._FinishJoin(ctx, test)
+    }
+
+    _ReadGameHud() {
+        h := (this._hwndFn)()
+        if (!h || !WinActive("ahk_id " h))
+            return false
+        Screen.Refresh(h)
+        return Screen.WithMode(Screen.IsFourThree() ? "H" : "S", () =>
+            RegExMatch((this._env.ocrFn)(1160, 1290, 240, 70, 2), "i)\broll\b") > 0)
+    }
+
+    _FinishJoin(ctx, test) {
+        env := this._env
+        if (!test && !this._Fullscreen(ctx))
             return false
         if (IsObject(this._state) && HasProp(this._state, "inLimbo"))
             this._state.inLimbo := false        ; a fresh join starts on Sol's Island
@@ -737,7 +861,10 @@ class RecoveryTask {
         ; once, and Play was never clicked): Play as soon as it reads, else
         ; loadSec + TitleWaitMs at most.
         waited := 0, limit := this._Cfg("loadSec", 20) * 1000 + RecoveryTask.TitleWaitMs
-        while (waited < limit && !Input.TitleUp(env.io, env.ocrFn)) {
+        if !this._FocusOk()
+            return false
+        focused := {ShouldStop: (*) => (IsObject(ctx) && ctx.ShouldStop()) || !(this._activeFn)()}
+        while (waited < limit && !Input.TitleUp(env.io, env.ocrFn) && !(this._readyFn)()) {
             if !env.Wait(RecoveryTask.TitlePollMs, ctx)
                 return false
             waited += RecoveryTask.TitlePollMs
@@ -746,23 +873,47 @@ class RecoveryTask {
             env.Log("recovery: no title screen " (limit // 1000) " s after the window opened; going on")
         if !this._FocusOk()
             return false
-        p := Input.ClickPlay(ctx, env.io, env.ocrFn)
+        p := Input.ClickPlay(focused, env.io, env.ocrFn)
         if (p < 0)
             return false
         if (p = 1)
             env.Log("recovery: title screen: clicked Play")
-        else if (p = 2)
-            env.Log("recovery: title screen: Play clicked, the title screen is still up")
-        if !Input.ResetToSpawn(ctx, env.io) {
+        else if (p = 2) {
+            this._holdUntil := env.Now() + RecoveryTask.RetryMs
+            env.Log("recovery: the title screen is still up; waiting before retrying Play")
+            return false
+        }
+        waited := 0
+        while !(this._readyFn)() {
+            if (waited >= this._Cfg("loadSec", 20) * 1000) {
+                this._holdUntil := env.Now() + RecoveryTask.RetryMs
+                env.Log("recovery: Roblox opened but the game HUD did not read; waiting for the game")
+                return false
+            }
+            if !env.Wait(RecoveryTask.TitlePollMs, ctx)
+                return false
+            waited += RecoveryTask.TitlePollMs
+        }
+        if focused.ShouldStop()
+            return false
+        if test {
+            env.Log("recovery: game HUD verified; launch test passed")
+            this._pendingWindow := false
+            return true
+        }
+        if !Input.ResetToSpawn(focused, env.io) {
+            this._holdUntil := env.Now() + RecoveryTask.RetryMs
             if !(IsObject(ctx) && ctx.ShouldStop())
                 env.Log("recovery: reset to spawn after the rejoin failed (" Input.LastResetError ")")
             return false
         }
+        this._pendingWindow := false
         this._leftSpot := true
         if IsObject(this._state)
             this._state.progressAt := env.Now()
         this._afkAt := env.Now()
         this._limitTold := false
+        this._windowTimeoutTold := false
         ; joined through the private server link: no ghost server, whatever
         ; started the rejoin (live 2026-11-23 15:37: Start with Roblox closed
         ; and the last log's public join; the no-window rejoin kept

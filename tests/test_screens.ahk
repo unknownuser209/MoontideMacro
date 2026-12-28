@@ -98,6 +98,17 @@ Test_Screens_4By3_RecoveryCanClickTheRealTitleScreen() {
         AssertTrue(io.closed, "click hits the actual Play button")))
 }
 
+; Dec 27: the blue Play label was visible while the macro ran sell routes.
+Test_Screens_RecoveryReadsBluePlayTitle() {
+    io := QmIO()
+    p := ScrPng("title_play_christmas_blue"), world := ScrPath("world_day")
+    read := (x, y, w, h, scale := 1) => Ocr.ReadFile(io.Clicks() ? world : p, x, y, w, h, scale)
+    ScrnAt(0, 0, 2560, 1440, () => (
+        AssertEq(Input.ClickPlay(SchedCtx(), io, read), 1, "blue Play and Changelogs read on the real title screen"),
+        AssertEq(io.Clicks(), 1, "one click to enter the game"),
+        AssertTrue(io.Index("move 352,1334") > 0, "click is inside the blue Play button")))
+}
+
 class ScrMappedFileIO extends RcFileWordIO {
     __New(name) => super.__New(ScrPath(name))
 
@@ -487,16 +498,10 @@ Test_Screens_SellConfirmPopup() {
 }
 
 Test_Screens_SellConfirmSecondLook() {
-    ; 2026-10-27 review: when the 1x read misses the popup, the sell looks
-    ; again at 2x and at its Cancel label before walking off. Both must see
-    ; the real popup, and neither may see one on the other frames.
-    sc := SellTask.ShopChecks, b := sc.cancelBox
-    cb := {x: sc.cancel[1] + b.dx, y: sc.cancel[2] + b.dy, w: b.w, h: b.h}
-    AssertTrue(SellTask.Seen(sc.popup, ScrRead("sellconfirm_hell", sc.popup, 2)), "the popup text reads at 2x")
-    AssertTrue(RegExMatch(ScrRead("sellconfirm_hell", cb), SellTask.CancelRe), "its Cancel label reads (Concel)")
-    AssertTrue(SellTask.PopupSecond(ScrRead("sellconfirm_hell", sc.popup, 2), ScrRead("sellconfirm_hell", cb)), "the second look sees it")
+    p := SellTask.ShopChecks.popup
+    AssertTrue(SellTask.Seen(p, ScrRead("sellconfirm_hell", p, 2)), "the sale popup text reads at 2x")
     for f in ["fishshop_hell_sell", "world_day", "jester_shop", "mm_prompt_ready", "inventory_day"]
-        AssertTrue(!SellTask.PopupSecond(ScrRead(f, sc.popup, 2), ScrRead(f, cb)), f ": no popup on a second look")
+        AssertTrue(!SellTask.Seen(p, ScrRead(f, p, 2)), f ": no sale popup on a second look")
 }
 
 ; ---- Aura storage (live 2026-10-27 20:50) ---------------------------------
@@ -807,6 +812,11 @@ Test_Screens_RaidWindowReads() {
 ; the loops' biome items: "the inventory is not open" over an open inventory,
 ; left open through the hunts (1x reads "'terns")
 Test_Screens_InventoryOpenReads() {
+    AssertEq(TaskEnv({ocr: (*) => "Gearbox"}).InvOpen({x: 1684, y: 445}), false, "unrelated words are not inventory tabs")
+    AssertEq(TaskEnv({ocr: (*) => "Items"}).InvOpen({x: 1684, y: 445}), false, "a lone tab label requires the Inventory header")
+    ; live 2026-12-28: an open inventory's Items tab read "Aterns" / "'terns"
+    ; while its title read "Inventorv" every time; the title alone is enough
+    AssertEq(TaskEnv({ocr: (x, y, w, h, scale := 1) => x = 1100 ? "Inventorv" : "Aterns"}).InvOpen({x: 1684, y: 445}), true, "the title proves it open")
     env := (f) => TaskEnv({ocr: (x, y, w, h, scale := 1) => Ocr.ReadFile(ScrPath(f), x, y, w, h, scale)})
     tab := {x: 1684, y: 445}
     for f in ["inventory_open_sand", "inventory_open_rainy", "inventory_open_day"] {
@@ -1409,4 +1419,17 @@ Test_Screens_FishCoinBalance601143() {
 Test_Screens_FishCoinBalance602820() {
     g := MatchFileGrab(ScrPng("fishshop_coins_602820"))
     AssertEq(SellTask.ReadCoins((x1, x2, ys, st) => ScrStripRows(g, x1, x2, ys, st)), 602820, "2560x1440, Rainy day")
+}
+
+Test_Screens_FishCoinBalance592018() {
+    g := MatchFileGrab(ScrPng("fishshop_coins_592018"))
+    AssertEq(SellTask.ReadCoins((x1, x2, ys, st) => ScrStripRows(g, x1, x2, ys, st)), 592018, "live Dec 27 sale in Snowy")
+}
+
+Test_Screens_FishCoinReadsHudWhenShopBalanceIsUnreadable() {
+    g := MatchFileGrab(ScrPng("fishshop_hud_coins_594314"))
+    grab := (x1, x2, ys, st) => ScrStripRows(g, x1, x2, ys, st)
+    ScrnAt(0, 0, 2560, 1440, () => (
+        AssertEq(SellTask.ReadCoins(grab), -1, "shop balance stayed unreadable"),
+        AssertEq(SellTask.ReadBalance(grab), 594314, "real overnight sale balance")))
 }

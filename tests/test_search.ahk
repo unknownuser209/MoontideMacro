@@ -72,7 +72,8 @@ Test_Search_Rank() {
         r := d.SearchFor("rejoin")
         AssertTrue(r.Length >= 2, "rejoin: label and help found")
         k := SrIndex(r, "Auto-rejoin and anti-AFK")
-        AssertEq(k, 1, "a setting's label comes before a read-only label (Stats' Rejoins)")
+        ; only the card's own Test Rejoin button may be listed above it
+        AssertEq(k, SrIndex(r, "Test Rejoin") = 1 ? 2 : 1, "a setting's label comes before a read-only label (Stats' Rejoins)")
         AssertEq(r[k].page "|" r[k].card, "Settings|Settings:Recovery", "on the General page, Recovery card")
         AssertTrue(r[k].score >= 20000 && r[k].score < 30000, "it is a label")
         for i, e in r {

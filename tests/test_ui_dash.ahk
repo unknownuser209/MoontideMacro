@@ -61,6 +61,32 @@ UiDashClose(g) {
     try g._gui.Destroy()
 }
 
+Test_Dashboard_RecoveryOcrAndRehearsalToolsUseTheirPages() {
+    dir := UiDashTmp(), d := "", calls := []
+    try {
+        d := Dashboard(Config.Load(dir), Map("testRejoin", () => calls.Push("rejoin"),
+            "ocrPreview", (id) => calls.Push(id), "rehearseBiome", (biome) => calls.Push(biome)))
+        d.SelectPage(UiDashPageIdx("Settings"))
+        AssertTrue(IsObject(d.Ctrl("testRejoin")), "Settings exposes Test Rejoin")
+        d._TestRejoin(d._PageByName("Settings"))
+        d.SelectPage(UiDashPageIdx("Calibrate"))
+        AssertTrue(IsObject(d.Ctrl("ocrPreview")), "Calibrate exposes OCR preview")
+        d._lvC.Modify(1, "Select")
+        d._PreviewOcr()
+        d.SelectPage(UiDashPageIdx("Biomes & Potions"))
+        AssertTrue(IsObject(d.Ctrl("rehearseBiome")), "biome page exposes rehearsal")
+        d._BiomeSelect(d._lvB, 1, true)
+        d._RehearseBiome(d._PageByName("Biomes & Potions"))
+        AssertEq(calls.Length, 3, "each entry point called its own tool")
+        AssertEq(calls[1], "rejoin", "rejoin callback")
+        AssertEq(calls[2], d._lvC.GetText(1, 1), "preview reads the selected calibration step")
+        AssertEq(calls[3], d._bio[1]["name"], "rehearsal uses the selected biome")
+    } finally {
+        UiDashClose(d)
+        DirDelete(dir, true)
+    }
+}
+
 Test_Dashboard_TabsSaveAndReload() {
     dir := UiDashTmp()
     d := "", d2 := ""

@@ -357,6 +357,16 @@ Test_Obby_NoAuraBeforeUnequipsSailor() {
     AssertEq(o.wh.Count("errors"), 0, "no error")
 }
 
+Test_Obby_AuraButtonRemainsReadableAfterTheClick() {
+    o := QmObbyTask("")
+    read := o.t._env.ocrFn
+    o.t._env.ocrFn := (x, y, w, h, scale := 1) => (x = 150 && y = 265
+        && QmObbyLast(o.io, "move 300,300") > QmObbyLast(o.io, "move 20,20"))
+        ? "" : read.Call(x, y, w, h, scale)
+    AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")
+    AssertTrue(QmObbyLogHas(o.logs, "Sailor unequipped"), "unequip confirmed while the label is clear")
+}
+
 Test_Obby_AlreadySailorIsKept() {
     o := QmObbyTask("Sailor")
     AssertEq(o.t.Run(SchedCtx()), 1, "blessing seen")

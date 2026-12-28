@@ -119,6 +119,28 @@ class Ocr {
     ; at screen ox, oy (the window source's offset).
     static WinPoint(x, y, ox, oy) => {x: x - ox, y: y - oy}
 
+    ; Capture only the selected Roblox region. The Picture control owns the
+    ; returned bitmap; there is no screenshot file to keep or upload.
+    static Preview(r) {
+        p := Screen.Rect(r)
+        if (p.w < 1 || p.h < 1 || p.x < Screen.cx || p.y < Screen.cy
+            || p.x + p.w > Screen.cx + Screen.cw || p.y + p.h > Screen.cy + Screen.ch)
+            return "This recorded area falls outside the Roblox window."
+        scale := Min(500 / p.w, 235 / p.h, 2)
+        w := Max(1, Round(p.w * scale)), h := Max(1, Round(p.h * scale))
+        text := ""
+        for zoom in [1, 2, 3] {
+            seen := Trim(Ocr.Read(r.x, r.y, r.w, r.h, zoom))
+            text .= zoom "x  " (seen = "" ? "No text read" : seen) "`r`n`r`n"
+        }
+        if !WinActive("ahk_exe RobloxPlayerBeta.exe")
+            return "Roblox lost focus before the preview could finish."
+        g := Ocr._Capture(p.x, p.y, p.w, p.h, w, h)
+        hbm := g.hbm, g.hbm := 0
+        Ocr._FreeCapture(g)
+        return {hbm: hbm, w: w, h: h, text: text}
+    }
+
     static ReadFile(path, x, y, w, h, scale := 1, ink := 0) {
         if !FileExist(path)
             return ""

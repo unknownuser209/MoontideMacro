@@ -100,6 +100,7 @@ class RcRig {
         this.updateName := "RobloxPlayerInstaller.exe"
         this.client := "ok"         ; Roblox.ClientOk() of the new window ("notfs": windowed)
         this.f11Works := true       ; an F11 makes it fullscreen
+        this.gameReady := () => (this.io.Count("c") > 0 || this.clock.t >= this.windowAt + 50000)
         this.state := SchedState()
         rig := this
         this.task := RecoveryTask({
@@ -112,6 +113,7 @@ class RcRig {
             hwnd: () => (rig.win && rig.clock.t >= rig.windowAt) ? 1234 : 0,
             active: () => rig.focus,
             focus: () => (rig.focusCalls++, rig.canFocus),
+            gameReady: () => rig.gameReady.Call(),
             ocr: (x, y, w, h, scale := 1) => (rig.ocrCalls++, IsObject(rig.ocrFn) ? rig.ocrFn.Call(x, y) : rig.screen),
             client: () => (rig.f11Works && rig.io.Count("d:F11") = 1) ? "ok" : rig.client,
             procs: (name) => (name = rig.updateName && rig.clock.t < rig.updateUntil),
@@ -297,7 +299,7 @@ Test_Recovery_Rejoin_LoadSecConfigurable() {
 }
 
 Test_Recovery_Rejoin_Timeout() {
-    rig := RcRig()
+    rig := RcRig("https://www.roblox.com/games/1/x")
     rig.win := false
     rig.openMs := 10 ** 9                ; window never appears
     t0 := rig.clock.t
@@ -313,6 +315,79 @@ Test_Recovery_Rejoin_Timeout() {
     AssertEq(rig.task.CanRun(rig.state), true, "retry allowed later")
 }
 
+Test_Recovery_Rejoin_StalledBrowserUsesDirectPrivateLink() {
+    code := "test" "-invite"
+    rig := RcRig("https://www.roblox.com/share?type=Server&code=" code)
+    rig.win := false
+    rig.task._runFn := (target) => (rig.runs.Push(target),
+        rig.win := InStr(target, "roblox://") = 1, rig.windowAt := rig.clock.t + 1000)
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "direct launch reached the window after the browser stalled")
+    AssertEq(rig.runs.Length, 2, "one browser request and one direct request")
+    AssertTrue(rig.runs[2] = "roblox://navigation/share_links?code=" code "&type=Server", "fallback preserves the private invite")
+    AssertTrue(!InStr(rig.AllText(), code), "invite stays out of logs")
+    AssertEq(rig.task._attempts.Length, 1, "one recovery attempt")
+}
+
+Test_Recovery_Rejoin_NeverLaunchesTwiceWhilePlayerStarts() {
+    rig := RcRig()
+    rig.win := false
+    rig.openMs := 60000
+    rig.task._procsFn := (name) => name = Roblox.Exe
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "slow client was allowed to finish opening")
+    AssertEq(rig.runs.Length, 1, "no double launch while the player is starting")
+}
+
+Test_Recovery_Rejoin_StillOnTitleNeverResets() {
+    rig := RcRig()
+    rig.win := false
+    p := TdTitle()
+    rig.task._env.ocrFn := (x, y, w, h, scale := 1) => Ocr.ReadFile(p, x, y, w, h, scale)
+    AssertEq(rig.task.Run(rig.Ctx()), 0, "title stayed open")
+    AssertEq(rig.io.Count("d:Esc"), 0, "no reset while Play is still up")
+    AssertTrue(rig.task.Rejoining(rig.state), "blocks farming until the game is ready")
+}
+
+Test_Recovery_Rejoin_CleansUpTimedOutWindowlessPlayerBeforeRetry() {
+    rig := RcRig()
+    rig.win := false, rig.openMs := 10 ** 9
+    rig.task._procsFn := (name) => name = Roblox.Exe ? 77 : 0
+    AssertEq(rig.task.Run(rig.Ctx()), 0, "player had time to show a window")
+    AssertEq(rig.closes, 0, "no cleanup on the initial wait")
+    rig.clock.t += RecoveryTask.RetryMs
+    rig.openMs := 1000
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "retry reached the game")
+    AssertEq(rig.closes, 1, "stale windowless player cleaned up once")
+}
+
+Test_Recovery_TestRejoinStopsAtVerifiedGameHud() {
+    rig := RcRig()
+    rig.win := false
+    rig.gameReady := () => true
+    AssertEq(rig.task.TestLaunch(rig.Ctx()), 1, "launch reaches verified game HUD")
+    AssertEq(rig.io.Count("d:Esc"), 0, "test does not reset the character")
+    AssertEq(rig.task.TestLaunch(rig.Ctx()), false, "test refuses an already open client")
+    AssertEq(rig.runs.Length, 1, "no extra launch over the existing client")
+}
+
+Test_Recovery_Rejoin_StopsBeforeDirectLaunch() {
+    rig := RcRig()
+    rig.win := false, rig.openMs := 10 ** 9
+    stopAt := rig.clock.t + 10000
+    ctx := {ShouldStop: (*) => rig.clock.t >= stopAt}
+    AssertEq(rig.task.Run(ctx), 0, "stopped during the browser wait")
+    AssertEq(rig.runs.Length, 1, "no direct launch after Stop")
+}
+
+Test_Recovery_DirectLinkRequiresAnUnambiguousPrivateServer() {
+    code := "test" "-legacy"
+    site := "https://www.roblox.com/"
+    AssertTrue(RecoveryTask.DirectPrivateLink(site "games/1/Example?privateServerLinkCode=" code)
+        = "roblox://placeId=1&linkCode=" code, "legacy link preserves the place and private code")
+    for path in ["games/1/Example", "share?code=" code "&type=ExperienceInvite",
+        "share?code=" code "&code=other&type=Server", "games/1?privateServerLinkCode=a%26other"]
+        AssertEq(RecoveryTask.DirectPrivateLink(site path), "", "unsupported links stay on the browser path")
+}
+
 Test_Recovery_Rejoin_AbortsOnStop() {
     rig := RcRig()
     rig.win := false
@@ -324,7 +399,7 @@ Test_Recovery_Rejoin_AbortsOnStop() {
 }
 
 Test_Recovery_Rejoin_RateLimit() {
-    rig := RcRig()
+    rig := RcRig("https://www.roblox.com/games/1/x")
     rig.openMs := 10 ** 9                ; every attempt times out
     rig.win := false
     Loop 3 {
@@ -334,6 +409,10 @@ Test_Recovery_Rejoin_RateLimit() {
         rig.clock.t += RecoveryTask.RetryMs
     }
     AssertEq(rig.runs.Length, 3, "three attempts")
+    failures := 0
+    for line in StrSplit(rig.hook.Text(), "`n")
+        failures += InStr(line, "Recovery failed") ? 1 : 0
+    AssertEq(failures, 1, "one launch timeout alert per outage")
     ; 4th within 10 min of the first: refused and held, the macro NOT paused
     ; (overnight review: a pause stopped recovery until someone pressed F2)
     AssertEq(rig.task.CanRun(rig.state), true, "polled")

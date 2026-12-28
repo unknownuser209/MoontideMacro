@@ -124,6 +124,7 @@ class BiomeItemsTask {
     ; "once" counts unless it is "once every / per / each" (a cooldown text)
     static Forbidden := "i)one[\s\-]*time|single[\s\-]*use|consumed|\bonce\b(?!\s+(?:every|per|each|a\b))"
     static InvMs := 450
+    static InvOpenChecks := 3
     static SearchMs := 450
     static SearchTries := 3          ; typed search attempts (a dropped letter finds nothing)
     static SelectMs := 500
@@ -471,12 +472,21 @@ class BiomeItemsTask {
             if ((why := this._Unsafe(c, false)) != "")
                 return this._Fail(c, it, why, true)
             env.Click(c.inv_open)
-            if !env.Wait(BiomeItemsTask.InvMs, ctx)
-                return -1
+            ; Dec 27 startup: the first check missed the inventory, but
+            ; cleanup saw it open. Give the tabs time to draw without toggling it.
+            Loop BiomeItemsTask.InvOpenChecks {
+                if !env.Wait(BiomeItemsTask.InvMs, ctx)
+                    return -1
+                if env.InvOpen(c.inv_items_tab)
+                    break
+            }
         }
         if ((why := this._Unsafe(c)) != "")
             return this._Fail(c, it, why, true)
         env.Click(c.inv_items_tab)
+        ; Dec 27: the cursor covered "Items" after the click, so the next
+        ; safety read thought the inventory was closed. Leave the label clear.
+        io.MoveTo(c.inv_search.x, c.inv_search.y)
         if !env.Wait(BiomeItemsTask.InvMs, ctx)
             return -1
         ; Roblox drops a typed letter now and then ("Biome Rndomizer"): no
@@ -518,6 +528,7 @@ class BiomeItemsTask {
             if ((why := this._Unsafe(c)) != "")
                 return this._Fail(c, it, why, true)
             env.Click({x: r.x + r.w // 2, y: r.y + r.h // 2})
+            io.MoveTo(c.inv_search.x, c.inv_search.y)  ; keep the tile readable for the check before Use
             if !env.Wait(BiomeItemsTask.SelectMs, ctx)
                 return -1
             d := this._Read(c.inv_desc_rect)

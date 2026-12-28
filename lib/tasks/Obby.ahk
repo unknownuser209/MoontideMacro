@@ -1978,6 +1978,7 @@ class ObbyTask {
                         return -1
                     Auras.Quiet(Auras.QuietMs)       ; our swap: no clip (a longer join quiet stays)
                     io.ClickHere()
+                    io.MoveTo(c.aura_search.x, c.aura_search.y)    ; leave the button's new label clear for OCR
                     waited := 0
                     Loop {
                         if !env.Wait(ObbyTask.PollMs, ctx)

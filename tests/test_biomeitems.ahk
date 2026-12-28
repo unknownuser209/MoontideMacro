@@ -15,6 +15,10 @@ class BiIO {
     Up(k) => this.log.Push("up " k)
     MoveTo(x, y) {
         this.x := x, this.y := y
+        if HasProp(this.ocr, "cursorCoversTab") {
+            this.ocr.cursorCoversTab := (x = 20 && y = 20)
+            this.ocr.cursorCoversTile := (y = 120 && (x = 140 || x = 240))
+        }
         this.log.Push("move " x "," y)
     }
     ClickHere() {
@@ -98,6 +102,11 @@ class BiOcr {
         this.dailyStuck := false    ; ... and its X does nothing
         this.prompt := false        ; a Roblox purchase prompt is up (Esc closes it)
         this.noOpen := false        ; the inventory button does nothing
+        this.invTabsAt := 0         ; its tabs do not read before this tick
+        this.cursorCoversTab := false
+        this.hideHoveredTab := false
+        this.cursorCoversTile := false
+        this.hideHoveredTile := false
         this.staysMs := 0           ; after Confirm the window stays this long, then closes by itself (0: at once)
         this.closeAt := ""          ; t when it closes by itself
         this.fading := false        ; closing: the whole list still reads a Drive, no strip / bar / button does
@@ -198,6 +207,8 @@ class BiOcr {
             return this.prompt ? "Buy Robux and item`nR$1,000 Donation`nBuy $4.99" : ""
         if !this.open
             return ""
+        if (this.hideHoveredTile && this.cursorCoversTile && (r = "100,100,80,40" || r = "200,100,80,40"))
+            return ""
         if (r = "100,100,80,40")
             return this.tiles.Length >= 1 ? this.tiles[1] : ""
         if (r = "200,100,80,40")
@@ -207,7 +218,7 @@ class BiOcr {
         if (r = "300,300,200,60")
             return (this.sel && this.descs.Length >= this.sel) ? this.descs[this.sel] : ""
         if (r = "-70,-5,180,50")                ; the inventory's tabs, around inv_items_tab 20,20
-            return "Gears   Items"
+            return (this.t >= this.invTabsAt && !(this.hideHoveredTab && this.cursorCoversTab)) ? "Gears   Items" : ""
         return ""
     }
 }
@@ -323,6 +334,25 @@ Test_BiomeItems_UsesTheItemAfterChecks() {
     AssertEq(m.t.CanRun(BiState()), false, "20:00: still inside the margin")
     m.clk.t += 31000
     AssertEq(m.t.CanRun(BiState()), true, "20:31: ready again")
+}
+
+Test_BiomeItems_WaitsForInventoryTabsToDraw() {
+    m := BiMake(Map("BiomeItems.strangeController", 1), ["Strange Controller"], ["Use to change the biome. Usable once every 20 minutes."])
+    m.ocr.invTabsAt := 900
+    AssertEq(m.t.Run(SchedCtx()), 1, "uses the verified item after the inventory tabs draw")
+    AssertEq(m.io.Typed(), "Strange Controller", "gets past the opening wait on the same attempt")
+}
+
+Test_BiomeItems_CursorDoesNotHideTheItemsLabel() {
+    m := BiMake(Map("BiomeItems.strangeController", 1), ["Strange Controller"], ["Use to change the biome. Usable once every 20 minutes."])
+    m.ocr.hideHoveredTab := true
+    AssertEq(m.t.Run(SchedCtx()), 1, "gets past the Items click without its cursor obscuring the label")
+}
+
+Test_BiomeItems_CursorDoesNotHideTheSelectedTile() {
+    m := BiMake(Map("BiomeItems.strangeController", 1), ["Strange Controller"], ["Use to change the biome. Usable once every 20 minutes."])
+    m.ocr.hideHoveredTile := true
+    AssertEq(m.t.Run(SchedCtx()), 1, "rechecks the selected tile without the cursor covering it")
 }
 
 Test_BiomeItems_ClosesAuraCollectionsLeftOpen() {

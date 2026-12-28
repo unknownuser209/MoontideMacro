@@ -68,6 +68,7 @@ class SellTask {
         this._coords := FishLogic.Require("SellTask", cfg)
         this._routes := cfg.Data("routes")
         this._shopMisses := 0       ; visits in a row whose shop never opened
+        this._retrySaleAt := 0
     }
 
     ; Walks per run (the last one goes on even when its checks fail).
@@ -76,6 +77,9 @@ class SellTask {
     static MaxRepathStreak := 4
     ; _SellRounds: the Fishing Shop never opened (nothing sold, not a sell).
     static ShopMissed := 2
+    static SaleIncomplete := 3
+    static NoStock := 4
+    static SaleRetryMs := 60000
     ; Visits in a row whose shop never opened before the macro pauses (else
     ; it would walk to the fisher and back forever without fishing).
     static MaxShopMisses := 3
@@ -103,7 +107,14 @@ class SellTask {
 
     _fisherText := ""     ; last OCR read of the dialog area (for the log)
 
-    CanRun(state) => FishLogic.SellDue(state, this.cfg)
+    CanRun(state) {
+        if !FishLogic.TripWanted(this.cfg)
+            return false
+        if state.needRepath
+            return true
+        return A_TickCount >= this._retrySaleAt && !FishLogic.KeepFish(this.cfg)
+            && ((state.HasProp("startSell") && state.startSell) || FishLogic.SellDue(state, this.cfg))
+    }
 
     Run(ctx) {
         d := this.deps
@@ -203,19 +214,25 @@ class SellTask {
         ; the shop. The start-of-run sell (fish from before) always sells.
         ; keep fish (General.keepFish): never sold, not even at the start
         keep := FishLogic.KeepFish(this.cfg)
-        empty := keep || ((this.state.HasProp("fishLoops") ? this.state.fishLoops : 0) = 0
+        held := !keep && A_TickCount < this._retrySaleAt
+        sale := SellTask.NoStock
+        empty := keep || held || ((this.state.HasProp("fishLoops") ? this.state.fishLoops : 0) = 0
             && !(this.state.HasProp("startSell") && this.state.startSell))
         if empty {
-            d.log.Call(keep ? "sell: keep fish is on - skipping the shop" : "sell: nothing caught since the last sell - skipping the shop")
+            d.log.Call(keep ? "sell: keep fish is on - skipping the shop" : held ? "sell: returning to fishing while the sale retry waits"
+                : "sell: nothing caught since the last sell - skipping the shop")
             ; his text first: the Leave button only shows once it is clicked
             ; through (live 10:28: three Leave clicks on the text did nothing)
             if !this._SkipText(ctx)
                 return this._Cleanup(ctx)
         } else {
-            if !this._Dialog(ctx)
-                return this._Cleanup(ctx)
+            if !this._Dialog(ctx) {
+                if ctx.ShouldStop()
+                    return this._Cleanup(ctx)
+                sale := SellTask.SaleIncomplete
+            }
             tF.open := A_TickCount
-            r := this._SellRounds(ctx, opt)
+            r := (sale = SellTask.SaleIncomplete) ? sale : this._SellRounds(ctx, opt)
             tF.sold := A_TickCount
             if (r < 0)
                 return this._Cleanup(ctx)
@@ -239,6 +256,9 @@ class SellTask {
                 }
                 return
             }
+            sale := r
+            if (sale = SellTask.SaleIncomplete)
+                this._retrySaleAt := A_TickCount + SellTask.SaleRetryMs
             this._shopMisses := 0
             ; one X click could be lost and leave the whole shop open for the
             ; walk back (2026-10-27 review): clicked until its title is gone
@@ -282,9 +302,14 @@ class SellTask {
         this.state.backOwn := this._OwnWalk("back")
         d.log.Call(Format("sell: trip {:.1f} s (respawn {:.1f}, camera {:.1f}, walk {:.1f}, fisher {:.1f}, back {:.1f})"
             , (A_TickCount - tS) / 1000, (tR - tS) / 1000, (tC - tR) / 1000, (tW - tC) / 1000, (tL - tW) / 1000, (A_TickCount - tL) / 1000))
-        this.state.fishLoops := 0
         this.state.needRepath := false
-        FishLogic.Bump(this.state, "sells")
+        if (!held && sale != SellTask.SaleIncomplete) {
+            this.state.fishLoops := 0
+            if this.state.HasProp("startSell")
+                this.state.startSell := false
+            if (sale = 1)
+                FishLogic.Bump(this.state, "sells")
+        }
         d.log.Call("sell: done")
     }
 
@@ -422,17 +447,11 @@ class SellTask {
     ; PopupRe: the popup's text in the game font. Live 2026-10-27 it read
     ; "you reo y wont to sell oll your Pironho?" (no "really" / "want"), so
     ; the sell gave up on a popup that was there and walked off with it open.
-    static PopupRe := "i)re[ao]\s*[lI1|]*\s*y\b|w[ao]nt\s*t[o0]\s*sell|c[o0]nf[iIl1|]rm"
-    ; The popup's Cancel button reads "Concel" in the game font (tests\screens).
-    static CancelRe := "i)c[ao]nc[ae][lI1|]"
+    static PopupRe := "i)se[lI1]{2}\s*c[o0]nf[iIl1|]rm|w[ao]nt\s*t[o0]\s*se[lI1]{2}|se[lI1]{2}\s*[ao][lI1]{2}\s*[o0]f"
     static ShopChecks :={pollMs: 150, openMs: 6000, settleMs: 150, popupMs: 3000, afterSellMs: 350
-        , confirmTries: 3, cancel: [1492, 830], cancelBox: {dx: -150, dy: -35, w: 300, h: 70}
+        , confirmTries: 3, cancel: [1492, 830]
         , title: {x: 570, y: 325, w: 380, h: 70, words: ["fishing", "shop"]}
         , popup: {x: 970, y: 585, w: 640, h: 165, re: SellTask.PopupRe}}
-
-    ; The second look at the popup (after a 1x read missed it): its text read
-    ; at scale 2 (t2), or its Cancel button's label (tCancel).
-    static PopupSecond(t2, tCancel) => SellTask.Seen(SellTask.ShopChecks.popup, t2) || RegExMatch(tCancel, SellTask.CancelRe) > 0
 
     _SellOptionReads(pt, all) {
         text := this.deps.io.Ocr(pt[1] - 90, pt[2] - 24, 180, 48, 2)
@@ -443,12 +462,14 @@ class SellTask {
     ; game font's cyan digits ("1,12anao"), so their shapes are matched
     ; (TileDigits); the commas are too short to count as digits.
     static CoinBox := {x: 1655, y: 336, w: 210, h: 40}
+    static HudCoinBox := {x: 54, y: 1294, w: 192, h: 34}
     ; one trip never earns this much: a bigger gain is a misread
     static CoinGainMax := 2000000
 
     ; -> the balance in the CoinBox of grab(x1, x2, ys, stride), or -1
-    static ReadCoins(grab) {
-        b := SellTask.CoinBox
+    static ReadCoins(grab, b := unset) {
+        if !IsSet(b)
+            b := SellTask.CoinBox
         ; one sample per screen px (4:3 stretches the two axes apart)
         st := Screen.IsIdentity() ? 1 : 1 / Screen.sx
         sty := Screen.IsIdentity() ? 1 : 1 / Screen.sy
@@ -457,17 +478,32 @@ class SellTask {
             ys.Push(y), y += sty
         try {
             rows := grab(b.x, b.x + b.w - 1, ys, st)
-            w := rows[1].Length, h := rows.Length
-            m := Buffer(w * h, 0)
-            for j, row in rows
-                for i, c in row
-                    if (((c >> 16) & 0xFF) < 160 && ((c >> 8) & 0xFF) >= 170 && (c & 0xFF) >= 170)
-                        NumPut("UChar", 1, m, (j - 1) * w + i - 1)
-            t := TileDigits.FromMask(m, w, h)
+            t := SellTask._CoinDigits(rows, 170)
+            ; Dec 27 in Snowy: the cyan fringe distorted the 5 in 592,018.
+            ; Retry the same pixels with only the brighter part of the digits.
+            if (t = "")
+                t := SellTask._CoinDigits(rows, 200)
             return (t = "") ? -1 : Integer(t)
         } catch Any {
             return -1
         }
+    }
+
+    static ReadBalance(grab) {
+        n := SellTask.ReadCoins(grab)
+        ; The HUD shows the same fish currency. Its fixed crop is verified
+        ; on native 1440p; other layouts continue to use the shop balance.
+        return (n < 0 && Screen.Native()) ? SellTask.ReadCoins(grab, SellTask.HudCoinBox) : n
+    }
+
+    static _CoinDigits(rows, minCyan) {
+        w := rows[1].Length, h := rows.Length
+        m := Buffer(w * h, 0)
+        for j, row in rows
+            for i, c in row
+                if (((c >> 16) & 0xFF) < 160 && ((c >> 8) & 0xFF) >= minCyan && (c & 0xFF) >= minCyan)
+                    NumPut("UChar", 1, m, (j - 1) * w + i - 1)
+        return TileDigits.FromMask(m, w, h)
     }
 
     static CoinGain(before, after) {
@@ -475,7 +511,15 @@ class SellTask {
         return (before >= 0 && after >= 0 && d > 0 && d <= SellTask.CoinGainMax) ? d : 0
     }
 
-    _Coins() => this.deps.HasOwnProp("grab") && IsObject(this.deps.grab) ? SellTask.ReadCoins(this.deps.grab) : -1
+    _Coins(ctx) {
+        if !(this.deps.HasOwnProp("grab") && IsObject(this.deps.grab))
+            return -1
+        Loop 3 {
+            n := SellTask.ReadBalance(this.deps.grab)
+            if (n >= 0 || A_Index = 3 || !this.deps.io.Wait(Lag.Ms(120), ctx))
+                return n
+        }
+    }
 
     ; A screen check reads: c.re matches, or (without re) one of c.words.
     static Seen(c, txt) {
@@ -514,13 +558,13 @@ class SellTask {
         if !io.Wait(Lag.Ms(sc.settleMs), ctx)
             return -1
         tOpen := A_TickCount - tOpen
-        coins := this._Coins()
+        coins := this._Coins(ctx)
         ; live 2026-12-23: 9 of 9 trips read nothing; keep one screen to see why
         if (coins < 0 && this.deps.HasOwnProp("grab") && !this.HasOwnProp("_coinShot") && HasMethod(io, "Shot")) {
             this._coinShot := io.Shot()
             d.log.Call("sell: the fish coin balance did not read; screen saved to " this._coinShot)
         }
-        sold := 0
+        sold := 0, incomplete := false
         ph := [0, 0, 0, 0, 0]          ; per fish type: grid, clicks, popup, close, after (ms)
         p0 := A_TickCount              ; maxRounds 0: no round, the log line below still reads it
         Loop lp["maxRounds"] {
@@ -537,6 +581,7 @@ class SellTask {
                 return -1
             if (sold = 0 && HasMethod(io, "FindWord") && !this._SellOptionReads(option, opt.sellAll)) {
                 d.log.Call("sell: the configured " (opt.sellAll ? "Sell All" : "Sell") " button could not be verified; nothing sold")
+                incomplete := true
                 break
             }
             if !FishLogic.ClickAt(io, ctx, option, lp["optionPreMs"], 0)
@@ -554,6 +599,7 @@ class SellTask {
                 ; walking off with it open (2026-10-27 review)
                 if !this._PopupSecondLook() {
                     d.log.Call("sell: no Sell Confirm popup after the sell click - stopping")
+                    incomplete := true
                     break
                 }
                 d.log.Call("sell: the Sell Confirm popup is up after all (second look) - pressing Sell")
@@ -585,6 +631,7 @@ class SellTask {
                     return -1
                 if (this._WaitPopupGone(ctx) < 0)
                     return -1
+                incomplete := true
                 break
             }
             p4 := A_TickCount
@@ -601,13 +648,13 @@ class SellTask {
                 , ph[1] / sold / 1000, ph[2] / sold / 1000, ph[3] / sold / 1000, ph[4] / sold / 1000, ph[5] / sold / 1000) : ""))
         FishLogic.Bump(this.state, "fishTypesSold", sold)
         if sold {
-            after := this._Coins()
+            after := this._Coins(ctx)
             gain := SellTask.CoinGain(coins, after)
             if gain
                 FishLogic.Bump(this.state, "fishCoins", gain)
             d.log.Call("sell: fish coins " (gain ? "+" gain " (now " after ")" : "not counted (read " coins " then " after ")"))
         }
-        return 1
+        return incomplete ? SellTask.SaleIncomplete : sold ? 1 : SellTask.NoStock
     }
 
     ; The Sell Confirm popup is up: its text at 1x, else the second look.
@@ -619,14 +666,12 @@ class SellTask {
         return this._PopupSecondLook()
     }
 
-    ; Its text at scale 2 (the game font misreads at 1x) or its Cancel label.
+    ; Read the sale text again at scale 2 when the game font breaks at 1x.
     _PopupSecondLook() => Screen.WithMode("C", () => this._PopupSecondLookM())
     _PopupSecondLookM() {
         io := this.deps.io
-        sc := SellTask.ShopChecks
-        c := sc.popup, b := sc.cancelBox
-        return SellTask.PopupSecond(io.Ocr(c.x, c.y, c.w, c.h, 2)
-            , io.Ocr(sc.cancel[1] + b.dx, sc.cancel[2] + b.dy, b.w, b.h))
+        c := SellTask.ShopChecks.popup
+        return SellTask.Seen(c, io.Ocr(c.x, c.y, c.w, c.h, 2))
     }
 
     ; Polls until the popup is gone by every read (_PopupUp): a 1x read alone

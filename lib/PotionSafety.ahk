@@ -469,7 +469,7 @@ class PotionSafety {
         return ""
     }
 
-    Plan(potion, wantQty, eventKey, ownedCount) {
+    Plan(potion, wantQty, eventKey, ownedCount, rehearsal := false) {
         if !this._usageOk
             return PotionSafety._R(0, "usage_unreadable")
         if (this._halt != "")
@@ -480,7 +480,7 @@ class PotionSafety {
         k := PotionSafety._NormEventKey(eventKey)
         if (k = "")
             return PotionSafety._R(0, "bad_event")
-        if !this._openEvents.Has(k)
+        if (!rehearsal && !this._openEvents.Has(k))
             return PotionSafety._R(0, this._usage["events"].Has(k) ? "event_done" : "event_not_begun")
         want := PotionSafety._ParseCount(wantQty)
         if (want < 1)
@@ -491,7 +491,7 @@ class PotionSafety {
         day := this._Today()
         if (day = "")
             return PotionSafety._R(0, "bad_clock")
-        if this._questCaps.Has(k) {         ; a quest event: its own cap, not the biome caps
+        if (!rehearsal && this._questCaps.Has(k)) {         ; a quest event: its own cap, not the biome caps
             left := Min(this._questCaps[k] - this._Count("biome", k, potion)
                 , PotionSafety.QuestMax - this._Count("day", day PotionSafety.QuestDay, potion))
             if (left <= 0)
@@ -500,7 +500,7 @@ class PotionSafety {
                 return PotionSafety._R(0, "none_owned")
             return PotionSafety._R(Min(want, left, owned), "ok")
         }
-        leftBiome := c.perBiome - this._Count("biome", k, potion)
+        leftBiome := c.perBiome - (rehearsal ? 0 : this._Count("biome", k, potion))
         if (leftBiome <= 0)
             return PotionSafety._R(0, "cap_biome")
         leftDay := c.perDay - this._Count("day", day, potion)

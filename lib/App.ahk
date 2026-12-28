@@ -1586,8 +1586,10 @@ class App {
                 try this._Tidy(task)
             try this._UiStuckCheck()               ; game windows that keep failing: rejoin
             this.state.busy := ""
-            if (task.name = "sell" && !skipped)
-                this.state.startSell := false      ; the start sell happened (or failed): buying may follow
+            ; SellTask clears the startup flag only after a resolved sale.
+            ; Alternate sell tasks keep the existing App-managed contract.
+            if (task.name = "sell" && !skipped && !(task is SellTask))
+                this.state.startSell := false
             ; the board run ends at spawn: go back through the Fisher (sell +
             ; buy if due) to the fishing spot right away, instead of fishing
             ; failing to find its panel first
@@ -2328,13 +2330,10 @@ class App {
         return r
     }
 
-    ; Dev copy: the PC's own lights follow the dim (dev\lights\MoontideLights.exe,
-    ; built from its .cs; not shipped). On: the flag file goes, the MSI part
-    ; runs through the scheduled task "MoontideLights" (admin: MSI's SDK
-    ; needs it, made once by hand) and the Corsair part as the macro itself
-    ; (an admin client times out on iCUE). Off: the flag file "lights_up.flag"
-    ; tells both to fade back up and hand the lights back. A closed / crashed
-    ; macro makes them fade up by themselves.
+    ; Dev copy: iCUE lights follow the dim via the local helper. It runs as
+    ; the macro itself (an elevated client times out on iCUE). The flag tells
+    ; it to fade back up and return control to iCUE. MSI brightness changes
+    ; can reset the Mystic Light preset, so leave those lights to MSI.
     _lightsOn := false
     _LightsSync(on) {
         if (on = this._lightsOn)
@@ -2347,12 +2346,11 @@ class App {
         flag := dir "\lights_up.flag"
         if on {
             try FileDelete(flag)
-            try Run('schtasks.exe /run /tn MoontideLights', , "Hide")
             try Run('"' exe '" cue 10', dir, "Hide")
-            this.Log("PC lights: fading out")
+            this.Log("PC lights: iCUE fade requested")
         } else {
             try FileAppend("", flag)
-            this.Log("PC lights: fading back in")
+            this.Log("PC lights: iCUE restore requested")
         }
     }
 
@@ -3566,6 +3564,65 @@ class App {
         return rows
     }
 
+    OnTestRejoin() {
+        if (this._started || IsObject(this._running) || this._toolBusy)
+            return "Stop Moontide before testing rejoin."
+        transcript := [""]
+        this._toolBusy := true
+        this._testCtx := App.RouteTestCtx(() => true)
+        try {
+            start := this.Now()
+            task := RecoveryTask({cfg: this.cfg, log: (line) => (transcript[1] .= Format("{:.1f} s  ", (this.Now() - start) / 1000) line "`n")})
+            task.TestLaunch(this._testCtx)
+            return RTrim(transcript[1], "`n")
+        } finally {
+            this._testCtx := "", this._toolBusy := false
+        }
+    }
+
+    OnRehearseBiome(biome) {
+        if (this._started || IsObject(this._running) || this._toolBusy)
+            return "Stop Moontide before rehearsing a biome."
+        if !IsObject(this._safety)
+            return "Potion safety could not be loaded."
+        transcript := [""]
+        this._toolBusy := true
+        this._testCtx := App.RouteTestCtx(() => this._Active())
+        try {
+            if !(this._FocusSettled() && this._Window() = "ok")
+                return "Open Sol's RNG and make sure Roblox is in front."
+            if this._testCtx.ShouldStop()
+                return "Rehearsal cancelled."
+            task := PotionsTask(Map("cfg", this.cfg, "safety", this._safety, "state", this.state,
+                "active", () => this._Active(), "log", (line) => (transcript[1] .= line "`n")))
+            end := task.Rehearse(biome, this._testCtx)
+            return end "`n`n" RTrim(transcript[1], "`n")
+        } finally {
+            this._testCtx := "", this._toolBusy := false
+        }
+    }
+
+    OnOcrPreview(id) {
+        if (this._started || IsObject(this._running) || this._toolBusy)
+            return "Stop Moontide before previewing OCR."
+        r := this.calibrate.Rect(id)
+        if !IsObject(r) {
+            pt := this.calibrate.Point(id)
+            if !IsObject(pt)
+                return "Choose a recorded text box or point."
+            r := {x: pt.x - 90, y: pt.y - 25, w: 180, h: 50}
+        }
+        this._toolBusy := true
+        try {
+            if !(this._FocusSettled() && this._Window() = "ok" && this._Active())
+                return "Open the relevant panel in Roblox before previewing it."
+            mode := RegExMatch(id, "i)^(inv_|aura_)") ? "C" : RegExMatch(id, "i)^quest_") ? "RH" : "S"
+            return Screen.WithMode(mode, () => Ocr.Preview(r))
+        } finally {
+            this._toolBusy := false
+        }
+    }
+
     OnLogBundle(shots := false) {
         rep := ""
         try rep := SetupCheck.Report(SetupCheck.Run(this.cfg))
@@ -3775,6 +3832,9 @@ class App {
             "rollback", () => this.OnRollback(),
             "checkSetup", () => this.OnCheckSetup(),
             "testCalibration", () => this.OnTestCalibration(),
+            "testRejoin", () => this.OnTestRejoin(),
+            "ocrPreview", (id) => this.OnOcrPreview(id),
+            "rehearseBiome", (biome) => this.OnRehearseBiome(biome),
             "logBundle", (shots := false) => this.OnLogBundle(shots),
             "wizard", () => this.OpenWizard(),
             "sendSummary", () => this.SendSummary(),

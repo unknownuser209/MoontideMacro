@@ -431,6 +431,7 @@ Test_Sell_NoPopupStopsSelling() {
         st := SchedState()
         st.fishLoops := 5   ; fish caught: the shop is visited
         st.needRepath := true
+        st.startSell := true
         io := RsIO()
         io.fisher := RsAtFisher
         io.popupFail := true
@@ -441,10 +442,17 @@ Test_Sell_NoPopupStopsSelling() {
         AssertEq(io.Count("click@1002,831"), 0, "never confirms without the popup")
         AssertTrue(FsHasLog(logs, "sell: no Sell Confirm popup after the sell click - stopping"), "logged")
         AssertEq(io.Count("click@1958,361"), 1, "shop closed")
+        AssertEq(st.fishLoops, 5, "keeps the catches available for a later sale")
+        AssertEq(st.startSell, true, "leaves the startup sale pending")
+        AssertEq(st.stats.Has("sells"), false, "no completed sale counted")
     } finally {
         FsScreen.Restore()
         FsClean(t.dir)
     }
+}
+
+Test_Sell_CancelAloneIsNotProofOfSale() {
+    AssertEq(SellTask.Seen(SellTask.ShopChecks.popup, "Confirm your purchase / Cancel"), false, "a generic dialog is not Sell Confirm")
 }
 
 Test_Sell_LostConfirmPressIsRetried() {
@@ -681,8 +689,8 @@ Test_Sell_ShopNeverOpenedIsNotASell() {
 
 Test_Sell_PopupMissedAt1xGetsASecondLook() {
     ; 2026-10-27 review: a 1x read that misses the popup walked off with it
-    ; open. Read again at 2x, then by its Cancel label ("Concel")
-    for c in [["Pironho Silverfin", "Sell Confirm / Do you really want to sell all of your Pironho?"], ["Pironho Silverfin", ""]] {
+    ; open. A second read at 2x still needs text specific to selling.
+    for c in [["Pironho Silverfin", "Sell Confirm / Do you really want to sell all of your Pironho?"], ["Pironho Silverfin", "wont to sell"]] {
         t := FsMakeCfg()
         FsScreen.Install()
         try {

@@ -432,6 +432,28 @@ class PotionsTask {
 
     ; ---- event --------------------------------------------------------------
 
+    ; Uses the ordinary inventory, identity, amount and count checks without
+    ; claiming a real event, writing usage, or reaching the Use click.
+    Rehearse(biome, ctx) {
+        data := Biomes.Find(this._cfg, biome)
+        if !data["rare"]
+            return "Mark this biome as rare and save it before rehearsing."
+        if !data["potions"].Length
+            return "This biome has no saved potions."
+        cal := this._LoadCal()
+        if !IsObject(cal)
+            return "Inventory calibration is missing: " this._missing
+        ev := {biome: biome, ts: "REHEARSAL", rehearsal: true}
+        key := biome "|" ev.ts, stop := ""
+        for entry in data["potions"] {
+            if (stop = "")
+                stop := this._DoPotion(entry, ev, key, cal, ctx, true)
+            else
+                this._Report(biome, PotionsTask._EntryName(entry), "skip", "stopped", "", "", "after " stop, true)
+        }
+        return "Rehearsal finished. No potion was used."
+    }
+
     _RunEvent(ev, ctx) {
         biome := ev.biome
         quest := ev.HasOwnProp("quest")
@@ -588,7 +610,8 @@ class PotionsTask {
         if all
             want := PotionsTask.AllMax
         ; Rules that need no inventory (owned count not known yet).
-        pre := this._safety.Plan(id, want, key, 999999)
+        rehearsal := ev.HasOwnProp("rehearsal")
+        pre := this._safety.Plan(id, want, key, 999999, rehearsal)
         discover := (dry && pre.reason = "no_desc")
         if (pre.reason != "ok" && !discover)
             return this._PlanSkip(biome, id, pre.reason, "", dry)
@@ -597,7 +620,7 @@ class PotionsTask {
             return this._PlanSkip(biome, id, "unknown", "", dry)
         wantN := discover ? 0 : Integer(Trim(String(want), " `t`r`n"))
         ; a resumed event: uses already recorded for it count towards qty
-        done := discover ? 0 : this._safety.UsedInEvent(id, key)
+        done := (discover || rehearsal) ? 0 : this._safety.UsedInEvent(id, key)
         if (!discover && done >= wantN) {
             this._Report(biome, id, "skip", "already_used", "", "", done " of " wantN " recorded", dry)
             return ""
@@ -797,7 +820,7 @@ class PotionsTask {
         this._beforeSix := this._countAsSix
         if this._Stopped(ctx)
             return done(this._Stop(biome, id, "aborted", before, dry))
-        plan := this._safety.Plan(id, wantLeft, key, before)
+        plan := this._safety.Plan(id, wantLeft, key, before, ev.HasOwnProp("rehearsal"))
         if (plan.reason != "ok") {
             if (plan.reason = "unreadable")
                 return done(this._PlanSkip(biome, id, plan.reason, before, dry, "count reads " this._lastCount))
@@ -902,10 +925,7 @@ class PotionsTask {
 
     ; The inventory is open: its tab labels (Gears / Items) read around the
     ; calibrated inv_items_tab point (same rect as TaskEnv.InvOpen).
-    _InvShown(cal) {
-        t := cal.inv_items_tab
-        return RegExMatch(this._Ocr({x: t.x - 90, y: t.y - 25, w: 180, h: 50}, 1), "i)item|gear") > 0
-    }
+    _InvShown(cal) => Input.InventoryPanelRead((x, y, w, h, scale) => this._Ocr({x: x, y: y, w: w, h: h}, scale), cal.inv_items_tab, true)
 
     ; Close the inventory: click inv_open while its tabs still read, up to
     ; CloseTries clicks (TaskEnv.CloseInv). Never a click on a closed one.
@@ -1395,7 +1415,7 @@ class PotionsTask {
     ; same biome ends the old one). A failing poll or unreadable state counts
     ; as "ended".
     _BiomeActive(ev) {
-        if ev.HasOwnProp("quest")           ; a daily quest's uses: no biome to end
+        if (ev.HasOwnProp("quest") || ev.HasOwnProp("rehearsal"))
             return true
         biome := ev.biome
         if IsObject(this.pollFn) {

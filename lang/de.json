@@ -861,5 +861,13 @@
   "Crafts a gear at Jake's Workshop: walks to Jake, opens it, finds your gear, presses Add Everything and Craft. Needs the jake_workshop walk (Help > Routes). With Stella's on too, they take turns.": "Craftet eine Ausrüstung in Jakes Werkstatt: läuft zu Jake, öffnet sie, sucht deine Ausrüstung, drückt Add Everything und Craft. Braucht den Weg jake_workshop (Hilfe > Routen). Ist Stellas Kessel auch an, wechseln sie sich ab.",
   "The gear's name as Jake's Workshop shows it, without the [T-I] and [Right] tags, for example Luck Glove.": "Der Name der Ausrüstung wie in Jakes Werkstatt, ohne [T-I] und [Right], zum Beispiel Luck Glove.",
   "With both Stella's cauldron and Jake's gear step on: minutes crafting potions, then as long on gears, in turn. Potions come first after Start.": "Wenn Stellas Kessel und Jakes Ausrüstungs-Schritt beide an sind: so viele Minuten Tränke craften, dann genauso lange Ausrüstung, im Wechsel. Nach dem Start zuerst Tränke.",
-  "Daily: 2 Bound, 1 Warp, 1 Heavenly": "Täglich: 2 Bound, 1 Warp, 1 Heavenly"
+  "Daily: 2 Bound, 1 Warp, 1 Heavenly": "Täglich: 2 Bound, 1 Warp, 1 Heavenly",
+  "Test Rejoin": "Rejoin testen",
+  "OCR preview": "OCR-Vorschau",
+  "Rehearse biome": "Biom proben",
+  "Rare biome rehearsal": "Probe für seltenes Biom",
+  "Save Settings before testing the invite.": "Speichere die Einstellungen, bevor du die Einladung testest.",
+  "Select a step first.": "Wähle zuerst einen Schritt aus.",
+  "Select a biome and save its potion list first.": "Wähle ein Biom und speichere zuerst seine Trankliste.",
+  "The test could not finish. See the Log.": "Der Test wurde abgebrochen. Siehe das Protokoll."
 }

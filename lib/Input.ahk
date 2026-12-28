@@ -222,6 +222,24 @@ class InputScreenIO {
 }
 
 class Input {
+    static InventoryPanelRead(read, tab, retry1x := false) {
+        item := "[i1l]tems", gear := "ge[ao]rs"
+        labels := "i)^\W*(?:" item "|" gear ")(?:\W+(?:" item "|" gear "))?\W*$"
+        text := read.Call(tab.x - 90, tab.y - 25, 180, 50, 2)
+        if (retry1x && !RegExMatch(text, labels))
+            text := read.Call(tab.x - 90, tab.y - 25, 180, 50, 1)
+        ; Both distinct tabs identify the panel. One label, even misread, also
+        ; needs the Inventory header: live 2026-12-28 an open inventory's tab
+        ; read "Aterns" / "'terns" while the header read "Inventorv" every time.
+        if (RegExMatch(text, labels) && RegExMatch(text, "i)\b" item "\b") && RegExMatch(text, "i)\b" gear "\b"))
+            return true
+        if !RegExMatch(text, "i)te(?:m|rn)s\b|\b" gear "\b")
+            return false
+        for scale in [1, 2]
+            if RegExMatch(read.Call(1100, 365, 360, 50, scale), "i)\binvent[o0]r[yv]\b")
+                return true
+        return false
+    }
     static _io := InputScreenIO()
     static TapHoldMs := 50
     static ClickSettleMs := 30
@@ -1160,10 +1178,10 @@ class Input {
     ; "- nnnelons", "Chonqeloqs" (tests\screens resampled): an h or n, a
     ; few letters, then l, o, g / q / n and s / g
     static TitleLogsRe := "i)[hn][a-z]{1,4}\s*l[o0][gqn][sg5]"
-    ; below 1440p one zoom misses words another reads ("Play" read nothing
-    ; at 2x on a 1366x768 frame, "Ploy" at 3x): these are tried in turn
-    static TitleScalesOff := [2, 3, 1]
-    static TitleScale := 2
+    ; Dec 27: the blue Play button also read empty at 2x on native 1440p.
+    ; Try each label at its own scale (the same frame reads Ploy at 3x
+    ; and Changelogs at 2x).
+    static TitleScales := [2, 3, 1]
     static TitlePlay := [352, 1334]
     static TitleTries := 3        ; clicks on Play before giving up
     static TitleGoneMs := 5000    ; the screen may take this long to go after a click
@@ -1180,11 +1198,10 @@ class Input {
         io := Input._Backend(io)
         if (!IsObject(ocr) && !HasMethod(io, "Ocr"))
             return false
-        scales := Screen.Native() ? [Input.TitleScale] : Input.TitleScalesOff
         play := Screen.IsFourThree() ? Input.TitlePlayFourThree : Input.TitlePlayBox
         logs := Screen.IsFourThree() ? Input.TitleLogsFourThree : Input.TitleLogsBox
-        return Input._ReadsAny(io, play, ocr, scales, Input.TitlePlayRe)
-            && Input._ReadsAny(io, logs, ocr, scales, Input.TitleLogsRe)
+        return Input._ReadsAny(io, play, ocr, Input.TitleScales, Input.TitlePlayRe)
+            && Input._ReadsAny(io, logs, ocr, Input.TitleScales, Input.TitleLogsRe)
     }
 
     ; box read at each scale in turn until one matches re -> true

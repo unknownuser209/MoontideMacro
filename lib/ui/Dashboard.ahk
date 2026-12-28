@@ -2889,17 +2889,18 @@ class Dashboard {
         this._ids["biomeRare"] := this._bRare
         pw := [310, "54 Center"]
         Theme.ListHeader(g, 632, 270, pw, ["Potion used here", "Qty"])
-        this._lvBP := Theme.ListView(g, 632, 288, 364, 260, ["Potion", "Qty"], pw)
+        this._lvBP := Theme.ListView(g, 632, 288, 364, 252, ["Potion", "Qty"], pw)
         this._bpEmpty := Theme.EmptyHint(g, this._lvBP, "Select a biome on the left")
         ; biome lists name potions by potions.json id (the three "Godly
         ; Potion"s share a name): items show the id (+ desc), Add writes the id
         ch := this._PotionChoices()
         this._bpIds := ch.ids
         ; the buttons wide enough for their text with a margin (Theme.BtnPad)
-        this._bpDdl := Theme.Dropdown(g, 632, 562, 172, ch.labels)
-        this._bpQty := Theme.Edit(g, 810, 561, 44, 28, "1")       ; a number or all
-        Theme.Button(g, "x860 y561 w64 h28", "Add", (*) => this.BiomePotionAdd())
-        Theme.Button(g, "x930 y561 w66 h28", "Remove", (*) => this._BiomePotionRemove())
+        this._bpDdl := Theme.Dropdown(g, 632, 550, 172, ch.labels)
+        this._bpQty := Theme.Edit(g, 810, 549, 44, 28, "1")       ; a number or all
+        Theme.Button(g, "x860 y549 w64 h28", "Add", (*) => this.BiomePotionAdd())
+        Theme.Button(g, "x930 y549 w66 h28", "Remove", (*) => this._BiomePotionRemove())
+        this._ids["rehearseBiome"] := Theme.Button(g, "x632 y584 w172 h24", "Rehearse biome", (*) => this._RehearseBiome(p))
         this._ids["bpDdl"] := this._bpDdl, this._ids["bpQty"] := this._bpQty
         p.load := ObjBindMethod(this, "_BiomesLoad")
         p.save := ObjBindMethod(this, "_BiomesSave")
@@ -3595,7 +3596,8 @@ class Dashboard {
         Theme.Button(g, "x204 y628 w170 h30", "Record selected", (*) => this._CalRun("selected"), "primary")
         Theme.Button(g, "x382 y628 w110 h30", "Run all", (*) => this._CalRun("all"))
         Theme.Button(g, "x500 y628 w100 h30", "Refresh", (*) => this._CalLoad(), "quiet")
-        this._calStatus := Theme.Label(g, "x610 y634 w402 h20 Right", "", "muted")
+        this._ids["ocrPreview"] := Theme.Button(g, "x608 y628 w140 h30", "OCR preview", (*) => this._PreviewOcr())
+        this._calStatus := Theme.Label(g, "x756 y634 w256 h20 Right", "", "muted")
         this._FixedBar(n0)
         this._ids["calStatus"] := this._calStatus
         this._calOk := []
@@ -3771,6 +3773,7 @@ class Dashboard {
         this._IntField(220, 377, "Merchant chat check", "merchant.chatPollSec", 5, "s", 170)
 
         this._Panel(204, 428, 396, 164, "Recovery")
+        this._ids["testRejoin"] := Theme.Button(g, "x472 y434 w112 h24", "Test Rejoin", (*) => this._TestRejoin(p))
         this._BoolField(220, 460, "Auto-rejoin and anti-AFK", "recovery.enabled", 1)
         this._IntField(220, 490, "Load wait", "recovery.loadSec", 20, "s", 160)
         this._BoolField(220, 526, "Anti ghost server (rejoin if moved out of it)", "recovery.antiGhost", 1, 360)
@@ -6236,6 +6239,50 @@ class Dashboard {
     _TestCal() {
         Theme.SetText(this._ids["checkSummary"], I18n.T("Testing your calibration..."))
         this.ShowCalTest(this._Fire("testCalibration"))
+    }
+
+    _TestRejoin(page) {
+        if page.dirty
+            return this._SetPageStatus(page, I18n.T("Save Settings before testing the invite."), true)
+        this._RunTool("Test Rejoin", "testRejoin")
+    }
+
+    _PreviewOcr() {
+        row := this._lvC.GetNext()
+        if !row
+            return Theme.SetText(this._calStatus, I18n.T("Select a step first."))
+        this._RunTool("OCR preview", "ocrPreview", this._lvC.GetText(row, 1))
+    }
+
+    _RehearseBiome(page) {
+        if (page.dirty || !this._bSel)
+            return this._SetPageStatus(page, I18n.T("Select a biome and save its potion list first."), true)
+        this._RunTool("Rare biome rehearsal", "rehearseBiome", this._bio[this._bSel]["name"])
+    }
+
+    _RunTool(title, action, args*) {
+        if this._shown
+            this._gui.Minimize()
+        try result := this._Fire(action, args*)
+        finally {
+            if this._shown
+                this._gui.Restore()
+        }
+        if !this._shown
+            return result
+        d := Gui("-MinimizeBox +Owner" this._gui.Hwnd, I18n.T(title))
+        d.BackColor := Theme.Bg
+        y := 16
+        if IsObject(result) {
+            d.Add("Picture", "x16 y16 w" result.w " h" result.h, "HBITMAP:" result.hbm)
+            y += result.h + 10
+            result := result.text
+        }
+        Theme.Edit(d, 16, y, 500, 176,
+            UiLogic.Scrub(result != "" ? result : I18n.T("The test could not finish. See the Log."), this._Secrets(), true), "Multi ReadOnly -Wrap")
+        d.OnEvent("Close", (*) => d.Destroy())
+        d.OnEvent("Escape", (*) => d.Destroy())
+        d.Show("AutoSize")
     }
 
     ; rows: Array of {verdict, name, detail, fix} (CalTest.Run): the notes,
