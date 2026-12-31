@@ -579,6 +579,14 @@ class CraftTask {
 
     _DailyMissed() => this._dailyTryAt := this._env.Now() - CraftTask.DailyRetryMs + CraftTask.DailyMissMs
 
+    ; a try at the daily buy: not again for DailyRetryMs. Only a finished shop
+    ; visit (or a clicked Confirm) counts: a trip cut short on the way is no
+    ; try (bug hunt 2026-12-29: F3 on the walk made the buy wait 4 h)
+    _DailyTried() {
+        if this._DailyDue()
+            this._dailyTryAt := this._env.Now()
+    }
+
     _DailyGot(name) {
         cfg := this._env.cfg
         got := this._DailyNewDay() ? "" : String(cfg.Get("Craft.dailyGot", ""))
@@ -601,10 +609,10 @@ class CraftTask {
         if !this.BuyDue()
             return 0
         plan := this._Plan()
-        if this._DailyDue()
-            this._dailyTryAt := env.Now()
-        if !plan.buy
+        if !plan.buy {
+            this._DailyTried()           ; not set up: not again on every tick
             return 0
+        }
         env.Log("craft: buying while at the Fisher (same visit as the sell)")
         lines := []
         if this._ShopIsOpen() {
@@ -621,6 +629,8 @@ class CraftTask {
         if (r = -1) {
             ; cut short: retried (the latch stays) only if no Confirm was
             ; clicked yet; one clicked = this toast's buy is done
+            if this._confirmed
+                this._DailyTried()
             this._BuyDone(true)
             return -1
         }
@@ -628,11 +638,12 @@ class CraftTask {
             ; nothing was bought: the buy stays due (the craft trip tries
             ; again) instead of waiting for the next crafted notification
             ; (2026-10-27 review). 0, not < 0: Sell still walks back.
-            if (this._dailyTryAt !== "")
+            if this._DailyDue()
                 this._DailyMissed()
             return 0
         }
         this._BuyDone()
+        this._DailyTried()
         for line in lines
             env.Log("craft: " line)
         desc := ""
@@ -667,8 +678,10 @@ class CraftTask {
         try {
             return this._Visit(ctx, &done)
         } finally {
-            if (this._confirmed > 0)
+            if (this._confirmed > 0) {
                 this._BuyDone()          ; a Confirm was clicked: never bought twice for one toast
+                this._DailyTried()       ; and the daily buy counts as tried (an error mid-shop)
+            }
             if !done {
                 ; stopped / unfocused: a latched buy (no Confirm clicked)
                 ; and a due cauldron visit stay due and are tried again later
@@ -694,10 +707,10 @@ class CraftTask {
         ; due but cannot run (not set up: _Plan reported it) is cleared, so
         ; the task does not come back every tick for nothing
         want := this.BuyDue()
-        if this._DailyDue()
-            this._dailyTryAt := env.Now()        ; after the plan: its items are in
-        if (want && !plan.buy)
+        if (want && !plan.buy) {
             this._notified := false
+            this._DailyTried()           ; not set up: not again on every tick
+        }
         plan.buy := plan.buy && want
         cDue := this._cauldronDue && plan.cauldron
         if !plan.cauldron
@@ -721,12 +734,17 @@ class CraftTask {
         shopSeen := 0
         if plan.buy {
             r := this._BuyPhase(ctx, plan, lines)
-            if (r = -1)
+            if (r = -1) {
+                if this._confirmed
+                    this._DailyTried()
                 return 0                         ; (finally: retried unless a Confirm was clicked)
+            }
             ; this toast's buy is done; NotOpened (reported, nothing
             ; bought) too: a trip is not repeated until the next toast
             this._BuyDone()
-            if (r = CraftTask.NotOpened && this._dailyTryAt !== "")
+            if (r != CraftTask.NotOpened)
+                this._DailyTried()
+            else if this._DailyDue()
                 this._DailyMissed()
             shopSeen := Max(r, 0)
             if plan.cauldron {

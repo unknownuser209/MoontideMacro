@@ -53,7 +53,7 @@ class Theme {
     static Current := "Moontide"
     static Pulse := "B5772A"       ; darker accent the Running pill pulses to
     static BgImage := "moontide_bg_dim.png"
-    static Names := ["Moontide", "Overdrive", "Galaxy", "Boss", "Equinox", "Matrix", "Radiant", "Illusionary", "Contrast"]
+    static Names := ["Moontide", "Overdrive", "Galaxy", "Boss", "Equinox", "Matrix", "Radiant", "Illusionary", "Contrast", "New Year"]
     static Presets := Map(
         "Moontide", {Bg: "0D1117", PanelC: "0B2A5B", Text: "F7F1E8", Accent: "F2A93B", SideBg: "0A1628", CardBg: "0A1628", FieldBg: "0A1A36"
             , FrameC: "1E4780", HoverBg: "143A73", OffBg: "1B2D4F", Muted: "A8A199", Ink: "0D1117", AccentHi: "F7BD5E", Pulse: "B5772A"
@@ -82,8 +82,23 @@ class Theme {
         ; high contrast (idea 8): black, white text, yellow highlights, no picture
         "Contrast", {Bg: "000000", PanelC: "4A4A4A", Text: "FFFFFF", Accent: "FFD400", SideBg: "000000", CardBg: "0A0A0A", FieldBg: "1C1C1C"
             , FrameC: "BDBDBD", HoverBg: "333333", OffBg: "2A2A2A", Muted: "E0E0E0", Ink: "000000", AccentHi: "FFE45C", Pulse: "A68A00"
-            , BgImage: "themes\contrast.png", Note: "High contrast: black, white and yellow, easy to read"})
+            , BgImage: "themes\contrast.png", Note: "High contrast: black, white and yellow, easy to read"},
+        ; limited time (Theme.Offered), with fireworks (Fireworks.ahk)
+        "New Year", {Bg: "0A0B16", PanelC: "3A1E86", Text: "EAF4FF", Accent: "5FE1FF", SideBg: "12102E", CardBg: "12102E", FieldBg: "1B1844"
+            , FrameC: "6D4BD8", HoverBg: "5A2FC4", OffBg: "261F57", Muted: "A9B8E8", Ink: "08091A", AccentHi: "A8EEFF", Pulse: "2E9BC2"
+            , BgImage: "themes\newyear.png", Note: "Ice blue and violet, limited time"})
     static ThemeKeys := ["Bg", "PanelC", "Text", "Accent", "SideBg", "CardBg", "FieldBg", "FrameC", "HoverBg", "OffBg", "Muted", "Ink", "AccentHi", "Pulse", "BgImage"]
+
+    ; The presets the theme list offers: the limited ones only until their last
+    ; day (a player who picked one keeps it)
+    static Until := Map("New Year", "20270115")
+    static Offered(now := A_Now) {
+        out := []
+        for n in Theme.Names
+            if (!Theme.Until.Has(n) || n = Theme.Current || SubStr(now, 1, 8) <= Theme.Until[n])
+                out.Push(n)
+        return out
+    }
 
     ; A preset's name as listed (any case), "Moontide" when it is no preset.
     static ThemeName(name) {
@@ -1116,14 +1131,16 @@ class Theme {
     ; Column captions over a header-less ListView (a "54 Center" width centres
     ; its caption too).
     static ListHeader(g, x, y, widths, names) {
+        out := []
         for i, n in names {
             wd := Theme.ColW(widths[i])
             if InStr(widths[i], "Center")
-                Theme.Label(g, "x" x " y" y " w" wd " h16 Center", StrUpper(n), "caps")
+                out.Push(Theme.Label(g, "x" x " y" y " w" wd " h16 Center", StrUpper(n), "caps"))
             else
-                Theme.Label(g, "x" x + 4 " y" y " w" wd - 4 " h16", StrUpper(n), "caps")
+                out.Push(Theme.Label(g, "x" x + 4 " y" y " w" wd - 4 " h16", StrUpper(n), "caps"))
             x += wd
         }
+        return out                       ; a caller that swaps the captions
     }
 
     ; Pixel width of a ListView width entry (54 or "54 Center").

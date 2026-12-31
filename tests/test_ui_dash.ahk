@@ -369,7 +369,6 @@ Test_Ui_PauseRelabelAndOverlayNoActivate() {
         d.SetStatus("Paused", "Fishing", "", false, 0, 1)
         o.SetStatus("Paused", "Fishing", "", false, 0, 1)
         AssertEq(d.Ctrl("pauseBtn1").Text, "Resume", "header pause -> Resume")
-        AssertEq(d.Ctrl("pauseBtn2").Text, "Resume", "run page pause -> Resume")
         AssertEq(o.PauseText(), "Resume", "overlay pause -> Resume")
         d.SetStatus("Running", "Fishing", "", false, 0, 1)
         o.SetStatus("Running", "Fishing", "", false, 0, 1)
@@ -2687,6 +2686,44 @@ Test_Dashboard_StatsRowsFit() {
     }
 }
 
+; the bottom card switches between the 7 days, the rare biomes and the buys
+Test_Dashboard_StatsHistoryViews() {
+    dir := UiDashTmp()
+    d := ""
+    try {
+        d := Dashboard(Config.Load(dir))
+        d.SelectPage(UiDashPageIdx("Stats"))
+        d.SetStatsPage(Map(), Map(), [{label: "Today", m: Map("fishCaught", 3)}])
+        d.SetStatsLogs([Map("at", "20261229013000", "biome", "GLITCHED")]
+            , [Map("at", "20261228120000", "merchant", "Jester", "item", "Lucky Potion", "qty", "20", "price", "300 Points")
+                , Map("at", "20261228110000", "merchant", "Mari", "item", "Void Coin", "qty", "1", "price", "1,500,000 Coins")])
+        lv := d.Ctrl("stats:history")
+        AssertEq(lv.GetCount(), 1, "the days first")
+        d.Ctrl("statsLog")["Rare biomes"].Flip()
+        AssertEq(lv.GetCount(), 1, "one rare biome")
+        AssertEq(lv.GetText(1, 1), "29 Dec 01:30", "when")
+        AssertEq(lv.GetText(1, 2), "GLITCHED", "which")
+        d.Ctrl("statsLog")["Purchases"].Flip()
+        AssertEq(lv.GetCount(), 2, "two buys, newest first")
+        AssertEq(lv.GetText(1, 2), "20 x Lucky Potion", "what")
+        AssertEq(lv.GetText(1, 3), "Jester", "who")
+        AssertEq(lv.GetText(1, 4), "300 Points", "price")
+        title := d.Ctrl("panelTitle:Stats:Last 7 days").Text
+        AssertTrue(InStr(title, "300 POINTS") && InStr(title, "1,500,000 COINS"), "spent in the title (" title ")")
+        ; the 30 s feed of the days must not overwrite the list being looked at
+        d.SetStatsPage(Map(), Map(), [{label: "Today", m: Map()}])
+        AssertEq(lv.GetCount(), 2, "still the buys")
+        d.Ctrl("statsLog")["Days"].Flip()
+        AssertEq(lv.GetText(1, 1), "Today", "back to the days, with the newest numbers")
+        AssertEq(d.Ctrl("panelTitle:Stats:Last 7 days").Text, "LAST 7 DAYS", "title back")
+        seg := UiDashPos(d.Ctrl("statsLog")["Purchases"]._c)
+        AssertTrue(seg.x + seg.w <= 1012 - 8, "the choice inside its card")
+    } finally {
+        UiDashClose(d)
+        try DirDelete(dir, true)
+    }
+}
+
 Test_Dashboard_StatsAllTime() {
     dir := UiDashTmp()
     d := ""
@@ -3047,7 +3084,7 @@ Test_Cards_EveryControlHasOneCard() {
         AssertEq(bad, "", "card offenders")
         AssertEq(d.CardOf(d.Ctrl("calStatus")), "Calibrate:fixed", "the Calibrate bottom bar is fixed")
         AssertEq(d.CardOf(d._logCount), "Log:fixed", "the Log bottom bar is fixed")
-        AssertTrue(InStr(UiCardIds(d, "Run"), "Run:#1"), "Run's Start / Pause / Stop row is a card: " UiCardIds(d, "Run"))
+        AssertTrue(!InStr(UiCardIds(d, "Run"), "Run:#1"), "Home has no second Start / Pause / Stop row: " UiCardIds(d, "Run"))
     } finally {
         UiDashClose(d)
         try DirDelete(dir, true)

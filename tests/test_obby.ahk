@@ -1516,6 +1516,11 @@ Test_Obby_NameReadRarityOnTheSameLine() {
     AssertEq(ObbyTask.NameRead("Sailor 1 in 100,000", "Sailor"), "same", "rarity with digits")
     AssertEq(ObbyTask.NameRead("Sailor : Flying Putchman", "Sailor"), "other", "the Dutchman is still another aura")
     AssertEq(ObbyTask.NameRead("Sailor: Admiral npoo,ooo", "Sailor"), "other", "the Admiral too")
+    ; live 2026-12-28 04:17 and 12-31 14:48: the "1 in" read 'I i"' left two
+    ; letters behind, the tile went unread and Sailor was never taken off
+    AssertEq(ObbyTask.NameVerdict(["Sailor", "Sailor 1 in", "Sailor I i`" npoopoo", ""], "Sailor"), "same", "'1 in' read as I i`" no longer vetoes")
+    AssertEq(ObbyTask.NameRead("Sailor l in npoopoo", "Sailor"), "same", "and as l in")
+    AssertTrue(ObbyTask.NameRead("Sailor: Admiral I i`" npoopoo", "Sailor") = "other", "the Admiral still is not Sailor")
 }
 
 ; 2560x1440 (live 2026-11-11 11:10): no tile read as Sailor, the log pick put

@@ -336,6 +336,22 @@ Test_BiomeItems_UsesTheItemAfterChecks() {
     AssertEq(m.t.CanRun(BiState()), true, "20:31: ready again")
 }
 
+; a user: "not getting notified of the use of BR/SC". The item is spent at the
+; Use click: a preempt right after it (the new biome is rare and potions take
+; over) must not swallow the message
+Test_BiomeItems_ReportedEvenWhenCutRightAfterUse() {
+    for it in [["strangeController", "Strange Controller", "Use to change the biome. Usable once every 20 minutes."]
+        , ["biomeRandomizer", "Biome Randomizer", "Randomizes the biome. Usable once every 35 minutes."]] {
+        m := BiMake(Map("BiomeItems." it[1], 1), [it[2]], [it[3]])
+        ctx := SchedCtx()
+        m.io.DefineProp("ClickHere", {call: (self) => (BiIO.Prototype.ClickHere.Call(self), (self.x = 40 && self.y = 40) ? ctx.RequestPreempt() : 0)})
+        m.t.Run(ctx)
+        AssertTrue(m.io.Moved(40, 40), it[2] ": Use clicked")
+        AssertEq(m.wh.Count("biome"), 1, it[2] ": reported")
+        AssertTrue(InStr(m.wh.sent[1].desc, it[2]), it[2] ": named")
+    }
+}
+
 Test_BiomeItems_WaitsForInventoryTabsToDraw() {
     m := BiMake(Map("BiomeItems.strangeController", 1), ["Strange Controller"], ["Use to change the biome. Usable once every 20 minutes."])
     m.ocr.invTabsAt := 900

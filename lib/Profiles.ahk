@@ -32,7 +32,7 @@
 ; ---------------------------------------------------------------------------
 
 class Profiles {
-    static Names := ["AFK fishing", "Biome hunting", "Overnight safe", "Memory Match only"]
+    static Names := ["AFK fishing", "Biome hunting", "Overnight safe", "Memory Match only", "Without VIP"]
 
     ; real settings the macro reads that have no settings.ini default
     ; ([key, default the code uses])
@@ -55,12 +55,18 @@ class Profiles {
             case "Biome hunting": return "Fishing plus biome items and rare biome alerts. No obby or Memory Match."
             case "Overnight safe": return "Only the steady parts, with auto-rejoin and anti-AFK. Nothing that spends Drives."
             case "Memory Match only": return "Plays the Memory Match board. Fishing, quests, merchants and crafting off."
+            case "Without VIP": return "AFK fishing with the walks for players who do not own the VIP gamepass."
         }
         throw ValueError("Profiles: no profile '" name "'")
     }
 
     static Settings(name) {
         switch name {
+            ; VIP is about the account, so only this profile touches it
+            case "Without VIP":
+                out := Profiles.Settings("AFK fishing")
+                out.Push(["General.vip", 0])
+                return out
             case "AFK fishing": return [
                 ["General.fishing", 1], ["General.sellAll", 1], ["Quests.enabled", 1], ["Merchant.enabled", 1], ["Craft.enabled", 1],
                 ["Obby.enabled", 0], ["MemoryMatch.enabled", 0], ["Limbo.enabled", 0],

@@ -27,6 +27,27 @@ class WfState {
     }
 }
 
+; at Start the log can still end in a rare biome of a session closed hours ago:
+; that is no rare biome now, so no alert (false Dreamspace reports)
+Test_Webhook_StartupOldRareBiomeSendsNoAlert() {
+    for c in [[-5, 0], [0, 1]] {
+        dir := WfTmpDir()
+        last := dir "\last_biome.txt"
+        FileAppend("SNOWY", last, "UTF-8-RAW")
+        r := WfRig("", last)
+        try {
+            ts := FormatTime(DateAdd(A_NowUTC, c[1], "Hours"), "yyyy-MM-ddTHH:mm:ss") ".000Z"
+            r.wh.sent := []
+            r.be.Handle(Map("type", "biome", "name", "DREAMSPACE", "ts", ts, "live", false))
+            r.wh.Flush()
+            AssertEq(WfRecs(r.wh, "", "rare").Length, c[2], "rare alert, biome line " (-c[1]) " h old")
+        } finally {
+            r.Done()
+            try DirDelete(dir, true)
+        }
+    }
+}
+
 WfTmpDir() {
     d := A_Temp "\vesper_wf_" A_TickCount "_" Random(100000, 999999)
     DirCreate(d)
@@ -914,7 +935,7 @@ Test_Embed_BiomeChangedWhileStoppedSendsCards() {
         AssertTrue(InStr(c[1]["description"], "Biome Ended - NORMAL"), "NORMAL ended")
         AssertTrue(InStr(c[2]["description"], "Biome Started - LOST FOREST"), "LOST FOREST started")
         ; stopped, a rare biome started: Ended card + the rare message, no ping
-        c := WfStartup(r, "GLITCHED")
+        c := WfStartup(r, "GLITCHED", Map("ts", FormatTime(A_NowUTC, "yyyy-MM-dd'T'HH:mm:ss'.000Z'")))
         AssertEq(c.Length, 1, "only the Ended card")
         AssertTrue(InStr(c[1]["description"], "Biome Ended - LOST FOREST"), "LOST FOREST ended")
         rr := WfRecs(r.wh, "", "rare")

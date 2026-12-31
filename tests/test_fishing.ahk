@@ -758,6 +758,45 @@ Test_Sell_KeepFishSkipsTheShop() {
     }
 }
 
+; General.rareHoldSell (the player's switch): while a rare biome is up no shop
+; and no buy; the walk back still happens and the catches wait
+Test_Sell_RareHoldSkipsShopAndBuy() {
+    t := FsMakeCfg()
+    FsScreen.Install()
+    try {
+        t.cfg.Set("General.rareHoldSell", 1)
+        st := SchedState()
+        st.fishLoops := 50, st.needRepath := true, st.startSell := true, st.rareActive := true
+        io := FsIO()
+        FsSellScreen(io, 1)
+        d := FsDeps(io)
+        logs := []
+        d.log := (s) => logs.Push(s)
+        d.afterSell := (ctx) => (io.log.Push("BUY HERE"), 1)
+        task := SellTask(t.cfg, st, d)
+        AssertTrue(task.CanRun(st), "the walk back still runs")
+        task.Run(SchedCtx())
+        AssertEq(io.Count("click@1289,1264"), 0, "no Open Shop click")
+        AssertEq(io.IndexOf("BUY HERE"), 0, "no buy either")
+        AssertEq(st.needRepath, false, "back at the fishing spot")
+        AssertEq(st.fishLoops, 50, "the catches wait")
+        AssertEq(st.startSell, true, "so does the start sale")
+        AssertTrue(FsHasLog(logs, "rare biome"), "logged why")
+        AssertEq(task.CanRun(st), false, "no trip for a due sale while the biome is up")
+        ; FishingTask returns at once while a sale is due: it must not be
+        AssertEq(FishLogic.SellDue(st, t.cfg), false, "fishing goes on through the biome")
+        st.rareActive := false
+        AssertEq(FishLogic.SellDue(st, t.cfg), true, "due when it is over")
+        AssertEq(task.CanRun(st), true, "sells when it is over")
+        st.rareActive := true
+        t.cfg.Set("General.rareHoldSell", 0)
+        AssertEq(task.CanRun(st), true, "switch off: as before")
+    } finally {
+        FsScreen.Restore()
+        FsClean(t.dir)
+    }
+}
+
 ; live 2026-11-10: 77 of 132 trips (walks back after a hunt / the obby)
 ; sold 0 fish but still went through the whole shop
 Test_Sell_NothingCaughtSkipsTheShop() {

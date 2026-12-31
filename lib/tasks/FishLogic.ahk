@@ -472,8 +472,15 @@ class FishLogic {
             return true
         if FishLogic.KeepFish(cfg)
             return false
+        ; a sale that waits (rare biome switch, or the retry of an unfinished
+        ; one) is not due: FishingTask stops while one is, and would stand idle
+        if (FishLogic.RareHold(state, cfg) || (state.HasProp("saleRetryAt") && A_TickCount < state.saleRetryAt))
+            return false
         return state.fishLoops >= FishLogic.SellEvery(cfg)
     }
+
+    ; General.rareHoldSell (the player's switch): no sale while a rare biome is up
+    static RareHold(state, cfg) => (cfg.Get("General.rareHoldSell", 0) && state.HasProp("rareActive") && state.rareActive) ? true : false
 
     ; The sampled bar colour must show up in the strip within this long after
     ; the minigame starts, else it was not a real bite (no clicks are sent).

@@ -1,0 +1,39 @@
+/*
+  Moontide theme sample.
+
+  Copy this file, rename it (the file name becomes the theme name), change the
+  colors, then drop it on the Moontide window or use Settings > Look > Import.
+
+  Only the variables below are read. Everything else in a .css file is ignored.
+  Delete any line to let Moontide work that color out by itself.
+*/
+:root {
+  /* the four main colors */
+  --bg: #17121F;          /* window background */
+  --panel: #3B2160;       /* panels */
+  --text: #F4EFFA;        /* text */
+  --accent: #7FE0C2;      /* buttons and highlights */
+
+  /* the finer colors */
+  --side-bg: #120E1A;     /* side bar */
+  --card-bg: #1F1830;     /* cards */
+  --field-bg: #2A2040;    /* text boxes */
+  --frame: #55378A;       /* borders */
+  --hover-bg: #4A2C7A;    /* under the mouse */
+  --off-bg: #342849;      /* switched off */
+  --muted: #A79BB8;       /* small grey text */
+  --ink: #17121F;         /* text on the accent color */
+  --accent-hi: #A5EFD8;   /* accent under the mouse */
+  --pulse: #4FA98F;       /* the running dot */
+
+  /* any installed font. --title-font, --head-font, --body-font,
+     --button-font, --nav-font and --small-font change one part only */
+  --font: "Segoe UI";
+
+  --scale: 100;           /* 100, 115 or 130 */
+  --sidebar: left;        /* left, right or top */
+
+  /* a background picture: a .png or .jpg in the themes folder, or none */
+  --picture: none;
+  --dim: 60;              /* 0 to 90: how dark the picture is */
+}

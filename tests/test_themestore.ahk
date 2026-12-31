@@ -254,6 +254,60 @@ Test_ThemeStore_MigrateCustom() {
 
 ; ---- .moontheme file: export and import -------------------------------------
 
+; a .css file as a theme: only the :root style variables are read
+Test_ThemeStore_ReadFile_Css() {
+    path := A_Temp "\vesper_css_" A_TickCount "\Night sea.css"
+    DirCreate(RegExReplace(path, "\\[^\\]+$"))
+    try {
+        FileAppend('/* mine */`n:root {`n  --bg: #101020;`n  --accent: #f80;`n  --card-bg: #223344;`n'
+            . '  --font: "Segoe UI", sans-serif;`n  --sidebar: top;`n}`nbutton:hover { color: red; }`n', path, "UTF-8")
+        r := ThemeStore.ReadFile(path)
+        AssertTrue(!r.Has("error"), "read")
+        t := r["theme"]
+        AssertEq(t["name"], "Night sea", "named after the file")
+        AssertEq(t["colors"]["Bg"], "101020", "bg")
+        AssertEq(t["colors"]["Accent"], "FF8800", "short colour")
+        AssertEq(t["colors"]["CardBg"], "223344", "card")
+        AssertEq(t["colors"]["Muted"], "", "not given: worked out")
+        AssertEq(t["fonts"]["title"][1], "Segoe UI", "font")
+        AssertEq(t["ui"]["sidebar"], "top", "sidebar")
+        AssertEq(t["picture"]["file"], "none", "a plain colour background")
+        FileDelete(path)
+        ; things real CSS carries: !important, percent signs, quotes
+        FileAppend(':root {`n  --bg: #101020 !important;`n  --scale: 115%;`n  --dim: 40%;`n  --sidebar: "right";`n'
+            . '  --picture: url("night.png");`n}`n', path, "UTF-8")
+        r := ThemeStore.ReadFile(path)
+        AssertTrue(!r.Has("error"), "odd values read")
+        t := r["theme"]
+        AssertEq(t["colors"]["Bg"], "101020", "!important dropped")
+        AssertEq(t["ui"]["scale"], 115, "percent scale")
+        AssertEq(t["picture"]["dim"], 40, "percent dim")
+        AssertEq(t["ui"]["sidebar"], "right", "quoted word")
+        AssertEq(t["picture"]["file"], "night.png", "url() picture")
+        FileDelete(path)
+        FileAppend("body { color: red; }", path, "UTF-8")
+        AssertTrue(ThemeStore.ReadFile(path).Has("error"), "no variables: refused")
+    } finally {
+        try DirDelete(RegExReplace(path, "\\[^\\]+$"), true)
+    }
+}
+
+; the shipped sample to copy: every variable it names must be read
+Test_ThemeStore_SampleCssReads() {
+    r := ThemeStore.ReadFile(A_ScriptDir "\..\assets\sample_theme.css")
+    AssertTrue(!r.Has("error"), "read")
+    t := r["theme"]
+    for key, want in Map("Bg", "17121F", "PanelC", "3B2160", "Text", "F4EFFA", "Accent", "7FE0C2"
+        , "SideBg", "120E1A", "CardBg", "1F1830", "FieldBg", "2A2040", "FrameC", "55378A", "HoverBg", "4A2C7A"
+        , "OffBg", "342849", "Muted", "A79BB8", "Ink", "17121F", "AccentHi", "A5EFD8", "Pulse", "4FA98F")
+        AssertEq(t["colors"][key], want, key)
+    for role in ThemeStore.FontRoles
+        AssertEq(t["fonts"][role][1], "Segoe UI", role " font")
+    AssertEq(t["ui"]["scale"], 100, "size")
+    AssertEq(t["ui"]["sidebar"], "left", "sidebar")
+    AssertEq(t["picture"]["file"], "none", "no picture")
+}
+
 ; a real 1x1 PNG
 TsPng() => ThemeStore._B64Decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 

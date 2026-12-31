@@ -240,6 +240,18 @@ class SetupCheck {
             add("focus", "Apps that steal focus", "warn", det, "Close it before you press F1; the macro pauses when Roblox loses focus")
         }
 
+        ; ---- laptop lid: shut = asleep = nothing runs ----------------------------
+        lid := call("lid", () => SetupCheck.Lid())
+        if (lid.ok && IsObject(lid.v) && lid.v.has) {
+            if (lid.v.ac = "")
+                add("lid", "Closing the laptop lid", "info", "could not read what closing the lid does")
+            else if (lid.v.ac = 0)
+                add("lid", "Closing the laptop lid", "ok", "closing the lid does nothing while plugged in")
+            else
+                add("lid", "Closing the laptop lid", "warn", SetupCheck.LidWarning(lid.v)
+                    , "Windows Settings: search for lid, open the lid setting and pick Do nothing for Plugged in")
+        }
+
         ; ---- AutoHotkey --------------------------------------------------------
         av := call("ahkVersion", () => A_AhkVersion)
         if (!av.ok || av.v = "")
@@ -271,6 +283,44 @@ class SetupCheck {
                     , "Close anything covering the game, and check HDR, the Windows scale and that Roblox is fullscreen")
         }
         return out
+    }
+
+    ; "" or why closing this laptop's lid stops the macro. The macro keeps an
+    ; awake PC from sleeping (App.KeepAwake); the lid goes past that.
+    static LidWarning(lid) {
+        if !(IsObject(lid) && lid.has && IsInteger(lid.ac) && lid.ac != 0)
+            return ""
+        return "closing the lid puts this PC to sleep or turns it off, and the macro stops"
+    }
+
+    ; -> {has: 0/1, ac: 0 nothing | 1 sleep | 2 hibernate | 3 shut down | ""}
+    ; for the plugged-in power plan in use.
+    static Lid() {
+        out := {has: 0, ac: ""}
+        try {
+            caps := Buffer(256, 0)                  ; SYSTEM_POWER_CAPABILITIES
+            if !DllCall("powrprof\GetPwrCapabilities", "ptr", caps, "char")    ; BOOLEAN
+                return out
+            out.has := NumGet(caps, 2, "uchar") ? 1 : 0     ; LidPresent
+            if !out.has
+                return out
+            buttons := SetupCheck._Guid("{4f971e89-eebd-4455-a8de-9e59040e7347}")
+            close := SetupCheck._Guid("{5ca83367-6e45-459f-a27b-476b1d01c936}")
+            if DllCall("powrprof\PowerGetActiveScheme", "ptr", 0, "ptr*", &plan := 0, "uint")
+                return out
+            r := DllCall("powrprof\PowerReadACValueIndex", "ptr", 0, "ptr", plan
+                , "ptr", buttons, "ptr", close, "uint*", &v := 0, "uint")
+            DllCall("LocalFree", "ptr", plan, "ptr")
+            if (r = 0 && v <= 3)
+                out.ac := v
+        }
+        return out
+    }
+
+    static _Guid(s) {
+        b := Buffer(16, 0)
+        DllCall("ole32\CLSIDFromString", "wstr", s, "ptr", b)
+        return b
     }
 
     static Summary(results) {

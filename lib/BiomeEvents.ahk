@@ -3,6 +3,7 @@
 #Include %A_LineFile%\..\Clip.ahk
 #Include %A_LineFile%\..\Screenshot.ahk
 #Include %A_LineFile%\..\Roblox.ahk
+#Include %A_LineFile%\..\History.ahk
 ; ---------------------------------------------------------------------------
 ; BiomeEvents: reacts to LogWatch events (spec 4.6, 4.6b, 4.7).
 ; The main loop calls be.Handle(ev) for EVERY event from LogWatch.Poll()
@@ -124,6 +125,7 @@ class BiomeEvents {
         this._soundFn := d.Has("soundFn") ? d["soundFn"] : ((s) => SoundPlay(s))
         this._clip := d.Has("clip") ? d["clip"] : Clip
         this._lastFile := d.Has("lastFile") ? String(d["lastFile"]) : ""
+        this._rareLog := History(d.Has("rareFile") ? d["rareFile"] : "")     ; rare biomes with times (Stats page)
         this._picDir := d.Has("picDir") ? String(d["picDir"]) : BiomeEvents.PicDir
         this._hadFile := d.Has("hadFile") ? String(d["hadFile"]) : ""
         this._hadLogDir := d.Has("hadLogDir") ? String(d["hadLogDir"]) : EnvGet("LOCALAPPDATA") "\Roblox\logs"
@@ -284,7 +286,9 @@ class BiomeEvents {
             if (last != "" && StrUpper(last) != StrUpper(name)) {
                 this._Log("Biome changed while the macro was stopped: " last " -> " name)
                 this._Card("Ended", last)
-                if rare
+                if (rare && this._Over(ts))
+                    this._Log("Biome: " name " was in the log from an earlier session: no alert")
+                else if rare
                     this._RareMessage(name, false, false)
                 else
                     this._Card("Started", name)
@@ -307,6 +311,8 @@ class BiomeEvents {
         }
         if (!test && HasMethod(st, "Bump"))
             st.Bump("rareBiomes")
+        if !test
+            this._rareLog.Add(Map("at", A_Now, "biome", name))
         st.rareActive := true
         st.rareTs := ts               ; PotionsTask only acts while this matches its event
         if IsObject(this._potions) {
@@ -331,6 +337,18 @@ class BiomeEvents {
         if this._cfg.Get("Medal.onRareBiome", 1) {
             try this._clip.Trigger("rare")
         }
+    }
+
+    ; A rare biome lasts minutes (Cyberspace, the longest, 12): a startup line
+    ; older than RareOverMin is from a biome that is over. ts: the log's ISO
+    ; UTC time ("" or unreadable: not known to be over).
+    static RareOverMin := 20
+    _Over(ts) {
+        d := RegExReplace(SubStr(ts, 1, 19), "\D")
+        if (StrLen(d) != 14)            ; DateDiff takes "" as the local time now
+            return false
+        try return DateDiff(A_NowUTC, d, "Minutes") > BiomeEvents.RareOverMin
+        return false
     }
 
     ; The `rare` message: screenshot, Started time, Join server link and

@@ -308,6 +308,55 @@ class ThemeStore {
         return raw
     }
 
+    ; A .css file -> the raw sections, "" when it names no theme variable. Only
+    ; "--name: value;" style variables are read (selectors and every other rule
+    ; do nothing): the colours (--bg --panel --text --accent --side-bg
+    ; --card-bg --field-bg --frame --hover-bg --off-bg --muted --ink
+    ; --accent-hi --pulse), --font and --<role>-font, --scale, --sidebar,
+    ; --picture and --dim.
+    static _ParseCss(s, name) {
+        raw := Map("name", name, "colors", Map(), "fonts", Map(), "ui", Map()
+            , "picture", Map("file", "none"), "layout", Map())
+        keys := Map("panel", "PanelC", "frame", "FrameC")
+        for list in [Theme.BaseKeys, ThemeStore.DerivedKeys]
+            for k in list
+                keys[StrLower(k)] := k
+        fonts := Map(), allFont := "", found := 0
+        s := RegExReplace(String(s), "s)/\*.*?\*/")
+        pos := 1
+        while (pos := RegExMatch(s, "--([A-Za-z][A-Za-z-]*)\s*:\s*([^;{}]*)", &m, pos)) {
+            pos += m.Len
+            k := StrLower(m[1])
+            v := Trim(RegExReplace(Trim(m[2], " `t`r`n"), "i)\s*!\s*important$"))
+            flat := StrReplace(k, "-")
+            family := Trim(RegExReplace(v, ",.*$"), " `t`"'")
+            if keys.Has(flat) {
+                if RegExMatch(v, "^#?([0-9A-Fa-f])([0-9A-Fa-f])([0-9A-Fa-f])$", &h)
+                    v := h[1] h[1] h[2] h[2] h[3] h[3]
+                raw["colors"][keys[flat]] := v
+            } else if (k = "font")
+                allFont := family
+            else if (SubStr(k, -5) = "-font")
+                fonts[SubStr(k, 1, -5)] := family
+            else if (k = "scale" || k = "sidebar")
+                raw["ui"][k] := StrLower(Trim(v, "`"'% "))
+            else if (k = "picture")       ; url("night.png") or the bare name
+                raw["picture"]["file"] := RegExReplace(Trim(RegExReplace(v, "i)^url\(\s*(.*?)\s*\)$", "$1"), "`"'"), "^.*[\\/:]")
+            else if (k = "dim")
+                raw["picture"]["dim"] := Trim(v, "% ")
+            else
+                continue
+            found += 1
+        }
+        d := ThemeStore.Default()
+        for role in ThemeStore.FontRoles {
+            family := fonts.Has(role) ? fonts[role] : allFont
+            if (family != "")
+                raw["fonts"][role] := [family, d["fonts"][role][2]]
+        }
+        return found ? raw : ""
+    }
+
     ; ---- files --------------------------------------------------------------------
 
     static Dir(cfg) => RTrim(cfg.dir, "\/") "\themes"
@@ -316,7 +365,7 @@ class ThemeStore {
 
     ; Preset names first, then saved themes sorted by name.
     static List(cfg) {
-        out := Theme.Names.Clone()
+        out := Theme.Offered()
         saved := ""
         try {
             Loop Files, ThemeStore.Dir(cfg) "\*" ThemeStore.Ext {
@@ -774,7 +823,14 @@ class ThemeStore {
             if (FileGetSize(path) > ThemeStore.MaxFile)
                 return Map("error", I18n.F("That file is too big (the limit is {1} MB).", ThemeStore.MaxFile // (1024 * 1024)))
             fb := FileRead(path, "RAW")
-            raw := ThemeStore._Parse(StrGet(fb, fb.Size, "UTF-8"))
+            text := StrGet(fb, fb.Size, "UTF-8")
+            if RegExMatch(path, "i)\.css$") {
+                SplitPath(path, , , , &stem)
+                raw := ThemeStore._ParseCss(text, stem)
+                if !IsObject(raw)
+                    return Map("error", I18n.T("That file could not be read."))
+            } else
+                raw := ThemeStore._Parse(text)
             notes := []
             pin := raw["picture"]
             bytes := "", ext := ""

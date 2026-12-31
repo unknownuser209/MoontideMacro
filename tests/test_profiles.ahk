@@ -41,7 +41,13 @@ PfHasSecret(text) {
 }
 
 Test_Profiles_NamesAndOnlyRealKeys() {
-    AssertEq(UiLogic.ArrayToCsv(Profiles.Names), "AFK fishing,Biome hunting,Overnight safe,Memory Match only", "four profiles")
+    AssertEq(UiLogic.ArrayToCsv(Profiles.Names), "AFK fishing,Biome hunting,Overnight safe,Memory Match only,Without VIP", "five profiles")
+    afk := Profiles.Settings("AFK fishing"), nv := Profiles.Settings("Without VIP")
+    AssertEq(nv.Length, afk.Length + 1, "AFK fishing plus one switch")
+    AssertTrue(nv[nv.Length][1] == "General.vip" && nv[nv.Length][2] = 0, "the VIP walks off")
+    for name in ["AFK fishing", "Biome hunting", "Overnight safe", "Memory Match only"]
+        for kv in Profiles.Settings(name)
+            AssertTrue(kv[1] != "General.vip", name ": never touches VIP (it is about the account)")
     for name in Profiles.Names {
         AssertTrue(StrLen(Profiles.Description(name)) > 10 && !InStr(Profiles.Description(name), "`n"), name " one-line description")
         s := Profiles.Settings(name)

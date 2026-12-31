@@ -51,7 +51,7 @@ class Updater {
         , "data\merchants.json", "data\potions.json", "data\biomes.json", "data\auras_had.txt"
         , "data\potion_usage.json", "data\last_biome.txt", "data\auras_learnt.json"
         , "data\stats.json", "data\summary_last.txt", "data\schedule_state.txt", "data\whatsnew.json"
-        , "data\update_skip.txt", "data\aura_hints.json"]
+        , "data\update_skip.txt", "data\aura_hints.json", "data\rare_history.json", "data\merchant_log.json"]
     static WhatsNewFile := "data\whatsnew.json"
     static NotesMax := 8000
     ; plugins\: the player's own plugins (lib\Plugins.ahk), never replaced or deleted

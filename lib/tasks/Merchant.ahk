@@ -78,6 +78,8 @@ class MerchantTask {
     priority := 3
 
     __New(deps := "") {
+        ; told about each confirmed buy (App: data\merchant_log.json)
+        this._onBought := (IsObject(deps) && !(deps is Map) && deps.HasOwnProp("onBought")) ? deps.onBought : ""
         this._env := TaskEnv(deps)
         this._pending := Map()       ; name -> true
         this._noticed := Map()       ; name -> ms of last accepted notice
@@ -900,12 +902,21 @@ class MerchantTask {
         ; a notice still up from the item before is not this one's: with one
         ; up, only a notice naming this item counts (NoticeNames)
         left := MerchantTask.Purchased(this._Ocr(L.notice))
+        ; the button's price is the total for the amount typed (jester_shop.jpg
+        ; "15 Points" for 1, jester_purchased.jpg "300 Points" for 20): read
+        ; before the click, for the purchase log
+        cost := MerchantTask.Price(this._Ocr(L.price))
         env.Click(L.buy)
         waited := 0
         Loop {
             n := this._Ocr(L.notice)
             if (MerchantTask.Purchased(n) && (!left || MerchantTask.NoticeNames(n, spec.name))) {
                 env.Log("merchant: bought " qty " " spec.name " from " who " (the 'You purchased' notice read)")
+                if IsObject(this._onBought) {
+                    ; "all": the notice says how many that was
+                    many := (qty = "all" && RegExMatch(n, "i)purch\S*\s+(\d+)\b", &nm)) ? nm[1] : qty
+                    try this._onBought.Call(Map("at", A_Now, "merchant", who, "item", spec.name, "qty", String(many), "price", cost))
+                }
                 return "bought " qty " " spec.name
             }
             if (waited >= MerchantTask.NoticeMs || !env.Wait(MerchantTask.PollMs, ctx))

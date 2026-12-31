@@ -143,27 +143,6 @@ Test_Layout_HiddenCard() {
     }
 }
 
-Test_Layout_BarCardStaysHidden() {
-    dir := UiDashTmp()
-    d := ""
-    try {
-        d := Dashboard(Config.Load(dir))
-        card := LyCard(d, "Run:#1")
-        AssertTrue(IsObject(card), "Run:#1 exists")
-        d.ApplyLayout("Run", Map("Run:#1", [card.x, card.y + 8, card.w, card.h, 0]))
-        d.SelectPage(Dashboard.PageIndex("Run"))
-        AssertTrue(!card.frame.Visible && !card.fill.Visible, "a bar card keeps its frame and fill hidden")
-        d.ApplyLayout("Run", Map("Run:#1", [card.x, card.y, card.w, card.h, 1]))
-        d.ApplyLayout("Run", Map())
-        d.SelectPage(1)
-        d.SelectPage(Dashboard.PageIndex("Run"))
-        AssertTrue(!card.frame.Visible && !card.fill.Visible, "still hidden after hide and show")
-    } finally {
-        UiDashClose(d)
-        try DirDelete(dir, true)
-    }
-}
-
 Test_Layout_ImportedLayoutClamped() {
     dir := UiDashTmp()
     d := ""

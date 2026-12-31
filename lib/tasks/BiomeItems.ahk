@@ -633,8 +633,6 @@ class BiomeItemsTask {
             if !env.Wait(BiomeItemsTask.UseMs, ctx)
                 return -1
         }
-        env.Log("biome items: used " it.name)
-        env.Report("biome", "Biome item used", "Used **" it.name "**. Next one in " BiomeItemsTask.ServerCdMin " min (server cooldown).", 0x5865F2)
         ; the Selector closes itself when the biome changes: waited for here,
         ; not left to the tidy (a preempt still finishes it; a halt not)
         if (sel && this._AfterConfirm(CleanupCtx(ctx)) < 0)
@@ -1354,7 +1352,12 @@ class BiomeItemsTask {
 
     ; Use clicked (Selector: Drive confirmed): its own and the server
     ; cooldown start now.
+    ; The item is spent: logged and reported here, at the click that spends it.
+    ; A user was not told of BR/SC uses: a preempt right after Use (the new
+    ; biome: potions first) returned before the message was sent
     _Used(it) {
+        this._env.Log("biome items: used " it.name)
+        this._env.Report("biome", "Biome item used", "Used **" it.name "**. Next one in " BiomeItemsTask.ServerCdMin " min (server cooldown).", 0x5865F2)
         now := this._env.Now()
         this._lastUse[it.key] := now
         this._lastAny := now

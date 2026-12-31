@@ -245,6 +245,7 @@ class App {
         this._fixCard := ""
         real := App._Dep(d, "roblox", Roblox) == Roblox
         this._awakeFn := App._Dep(d, "keepAwake", real ? ((on) => App.KeepAwake(on)) : ((on) => 0))
+        this._lidFn := App._Dep(d, "lid", real ? (() => SetupCheck.Lid()) : (() => {has: 0, ac: ""}))
         this._hiResOn := App._Dep(d, "hiRes", true)  ; Start / Stop hold the 1 ms timer (tests: off)
         ; v1.6 services (Boot "normal" makes the real ones; tests may pass them)
         this.daily := App._Dep(d, "daily", "")       ; DailyStats: today / this run / 30 days
@@ -381,6 +382,8 @@ class App {
                 , "log", this._logFn, "clip", this.clip)
             if (IsObject(this.cfg) && this.cfg.HasProp("dataDir"))   ; biome changes while stopped
                 bd["lastFile"] := this.cfg.dataDir "\last_biome.txt"
+            if (IsObject(this.cfg) && this.cfg.HasProp("dataDir"))   ; rare biomes with times
+                bd["rareFile"] := this.cfg.dataDir "\rare_history.json"
             if (IsObject(this.cfg) && this.cfg.HasProp("dataDir"))   ; auras you own: no clip on equip
                 bd["hadFile"] := this.cfg.dataDir "\auras_had.txt"
             for k in ["shotFn", "soundFn", "hadLogDir"]
@@ -422,7 +425,10 @@ class App {
                     , hintPath: App.DefaultRoot() "\data\aura_hints.json"
                     , respawnAfter: ra})
                 case "memorymatch": return MemoryMatchTask({cfg: cfg, webhook: this.wh, log: this._logFn, respawnAfter: ra})
-                case "merchant": return MerchantTask({cfg: cfg, webhook: this.wh, log: this._logFn, respawnAfter: ra})
+                case "merchant":
+                    buys := History((IsObject(cfg) && cfg.HasProp("dataDir")) ? cfg.dataDir "\merchant_log.json" : "")
+                    return MerchantTask({cfg: cfg, webhook: this.wh, log: this._logFn, respawnAfter: ra
+                        , onBought: (e) => buys.Add(e)})
                 case "recovery": return RecoveryTask({cfg: cfg, webhook: this.wh, log: this._logFn})
                 case "limbo": return LimboTask({cfg: cfg, webhook: this.wh, log: this._logFn
                     , toIsland: (ctx) => this._ToIsland(ctx)})
@@ -624,6 +630,11 @@ class App {
         if this._hiResOn
             try Input.HiRes(true)
         this._awakeFn.Call(true)
+        try {
+            why := SetupCheck.LidWarning(this._lidFn.Call())
+            if (why != "")
+                this.Log("Sleep: " why " (see Help > Check & help)")
+        }
         Lag.Use(this.cfg)                       ; laggy PC mode (General.laggyPc): longer waits this run
         if (Lag.F > 1)
             this.Log("laggy PC mode: menu, shop and respawn waits x" Lag.F)
@@ -652,6 +663,7 @@ class App {
         this.state.needRepath := false          ; a re-path left from the last run is not this one's
         this.state.repathStreak := 0
         this.state.repathRejoin := false
+        this.state.shopRejoin := false
         this.state.limboHeld := false
         this._limboChecked := false             ; the first poll restores inLimbo (_LimboRestore)
         this._limboTrip := false
@@ -1164,6 +1176,21 @@ class App {
         this._pauseReason := "Scheduler error: see the log"    ; the status says why, not a bare "Paused"
         try this.input.ReleaseAll()
         try this._Status()
+    }
+
+    ; An error nothing caught (a GUI or feature timer): AHK would show a
+    ; dialog over Roblox and the macro sat paused until someone clicked it.
+    ; Logged and reported once instead; only that thread ends. -> 1
+    _Uncaught(e, mode := "") {
+        try {
+            at := ""
+            if (e is Error) {
+                SplitPath(e.File, &f)
+                at := " (" f ":" e.Line ")"
+            }
+            this._Problem("uncaught", UiLogic.Scrub("Unexpected error" at ": " App._ErrText(e) ". The macro carried on.", this._Secrets()))
+        }
+        return 1
     }
 
     _TickBody() {
@@ -3496,6 +3523,9 @@ class App {
         if HasMethod(this.daily, "AllTime")
             all := App.WithDerived(this.daily.AllTime()), since := this.daily.Since()
         this.dash.SetStatsPage(App.WithDerived(this.daily.Day()), App.WithDerived(this.daily.Session()), hist, all, since)
+        ; with the 7 days, every 30 s: the rare biomes and merchant buys
+        if (IsObject(hist) && IsObject(this.cfg) && this.cfg.HasProp("dataDir") && HasMethod(this.dash, "SetStatsLogs"))
+            this.dash.SetStatsLogs(History(this.cfg.dataDir "\rare_history.json").List(), History(this.cfg.dataDir "\merchant_log.json").List())
     }
 
     ; Settings > Look "Apply": a new theme needs new windows, so the macro
@@ -3990,6 +4020,7 @@ class App {
                     inst.Log("Display: Roblox is not open (or minimized) yet; it is checked again at F1")
             }
             inst.InstallHotkeys()
+            OnError((e, m) => inst._Uncaught(e, m))
         }
         else
             inst._Harness(mode, holdMs)

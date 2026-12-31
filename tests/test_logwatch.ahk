@@ -208,6 +208,29 @@ Test_LogWatch_FileSwitchAndTruncate() {
 ; again as live events (live 2026-11-24 13:27:47: NORMAL, STARFALL and
 ; GRAVEYARD, all minutes old, came again with their Discord cards; 11-23
 ; 15:37:25: 16 old biomes in one second).
+; a log the watcher has not read can turn up as "newest" long after its session
+; ended (a closed second client, a touched file): its biomes are old news and
+; must not come out as a live rare biome (tester 2026-12-29: false Dreamspace)
+Test_LogWatch_OlderUnreadLog_NoFalseRareBiome() {
+    d := LwTmpDir()
+    try {
+        cur := d "\b_Player_B_last.log"
+        FileAppend("", cur)
+        lw := LogWatch(d)
+        lw.Poll()
+        FileAppend(LwRpc("2026-12-29T12:00:00.000Z", "Equipped _None_", "SNOWY") "`n", cur, "UTF-8-RAW")
+        FileSetTime("20261229120000", cur, "M")
+        AssertEq(LwEvStr(lw.Poll()), "biome:SNOWY", "the live biome")
+        old := d "\a_Player_A_last.log"
+        FileAppend(LwRpc("2026-12-29T08:00:00.000Z", "Equipped _None_", "DREAMSPACE") "`n", old, "UTF-8-RAW")
+        FileSetTime("20261229130000", old, "M")
+        AssertEq(LwEvStr(lw.Poll()), "", "an old session's biome is no event")
+        AssertEq(lw.CurrentBiome, "SNOWY", "and not the current biome")
+    } finally {
+        LwTmpClean(d)
+    }
+}
+
 Test_LogWatch_BackToAnOlderLog_NoReplay() {
     d := LwTmpDir()
     try {

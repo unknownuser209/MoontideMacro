@@ -66,6 +66,7 @@
 #Include test_stats.ahk
 #Include test_i18n.ahk
 #Include test_gametext.ahk
+#Include test_history.ahk
 Main()
 
 Main() {
@@ -115,6 +116,7 @@ Out(line) {
 #Include test_prof.ahk
 #Include test_idle.ahk
 #Include test_themestore.ahk
+#Include test_newyear.ahk
 #Include test_layout.ahk
 #Include test_search.ahk
 #Include test_checkfix.ahk

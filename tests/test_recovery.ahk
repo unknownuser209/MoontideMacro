@@ -351,6 +351,30 @@ Test_Recovery_Rejoin_NoNewRobloxTabClosesNothing() {
     AssertEq(rig.closedTabs.Length, 0, "nothing closed")
 }
 
+; only a Roblox site page is ever closed: a video, a search or a chat that
+; merely names Roblox is the player's own
+Test_Recovery_RobloxPageTitles() {
+    for title in ["Sol's RNG - Roblox - Brave", "Roblox - Brave", "Sol's RNG - Roblox - Google Chrome"
+        , "Sol's RNG - Roblox " Chr(0x2014) " Mozilla Firefox", "Sol's RNG - Roblox and 2 more pages - Personal - Microsoft" Chr(0x200B) " Edge"
+        , "Sol's RNG - Roblox - Opera", "Roblox"]
+        AssertTrue(RecoveryTask._RobloxPage(title), title)
+    for title in ["Roblox Sol's RNG guide - YouTube - Brave", "How to get auras - Roblox - YouTube - Brave"
+        , "Roblox - Google Search - Google Chrome", "roblox macro - Roblox - Search - Personal - Microsoft Edge"
+        , "Discord | #roblox | My Server - Brave", "Inbox - Brave", "Sol's RNG Wiki - Roblox | Fandom - Brave"
+        , "Anti-Roblox rant - Brave", "Roblox - Brave Search - Brave", "Roblox - Bing - Personal - Microsoft Edge"
+        , "Roblox - Wikipedia - Google Chrome", ""]
+        AssertEq(RecoveryTask._RobloxPage(title), false, title)
+}
+
+Test_Recovery_Rejoin_NeverClosesAVideoTabNamingRoblox() {
+    rig := RcRig()
+    rig.win := false
+    rig.task._runFn := (target) => (rig.runs.Push(target), rig.windowAt := rig.clock.t + rig.openMs, rig.win := true
+        , rig.tabs := [{hwnd: 7, title: "Best Roblox macro - YouTube - Brave"}])
+    AssertEq(rig.task.Run(rig.Ctx()), 1, "rejoined")
+    AssertEq(rig.closedTabs.Length, 0, "the video stays open")
+}
+
 Test_Recovery_Rejoin_StalledBrowserUsesDirectPrivateLink() {
     code := "test" "-invite"
     rig := RcRig("https://www.roblox.com/share?type=Server&code=" code)
@@ -806,6 +830,24 @@ Test_Recovery_UnlockRejoins() {
     rig2.task.RequestUnlock()
     AssertEq(rig2.task.CanRun(rig2.state), false, "no link: no run")
     AssertEq(rig2.task.Unlocking(), false, "dropped")
+}
+
+; live 2026-12-30 01:19: the reset failed after the rejoin and only the reset
+; was tried again every minute - all night if whatever blocked it stayed
+Test_Recovery_ResetFailingAfterJoinRejoinsAgain() {
+    rig := RcRig()
+    rig.win := false
+    rig.io.DefineProp("Ocr", {Call: (self, args*) => ""})     ; no respawn prompt
+    Loop RecoveryTask.MaxJoinResets {
+        AssertEq(rig.task.CanRun(rig.state), true, "try " A_Index)
+        AssertEq(rig.task.Run(rig.Ctx()), 0, "the reset failed")
+        rig.clock.t += RecoveryTask.RetryMs
+    }
+    AssertEq(rig.runs.Length, 1, "one launch so far")
+    AssertEq(rig.task.CanRun(rig.state), true, "runs again")
+    rig.task.Run(rig.Ctx())
+    AssertEq(rig.closes, 1, "the stuck client closed")
+    AssertEq(rig.runs.Length, 2, "and the server rejoined")
 }
 
 ; review: a disconnect rejoin also clears a pending unlock, so the fresh client

@@ -19,6 +19,8 @@ class RsIO extends FsIO {
         this.ocrCalls := 0
         this.shopFail := false      ; the shop never opens
         this.popupFail := false     ; Sell All never shows the confirm popup
+        this.popupLost := 0         ; Sell All clicks that show no popup
+        this.sellClicks := 0
         this.confirmLost := 0       ; Sell presses on the popup that do nothing
         this.confirms := 0
         this.shopUp := false
@@ -52,7 +54,8 @@ class RsIO extends FsIO {
         } else if (this.x = 1289 && this.y = 1264) {
             this.shopUp := !this.shopFail
         } else if ((this.x = 904 && this.y = 1080) || (this.x = 700 && this.y = 1078)) {
-            this.popupUp := this.shopUp && !this.popupFail
+            this.sellClicks++
+            this.popupUp := this.shopUp && !this.popupFail && this.sellClicks > this.popupLost
         } else if (this.x = 1002 && this.y = 831) {
             this.confirms++
             if (this.confirms > this.confirmLost)
@@ -424,6 +427,30 @@ Test_Sell_ShopNeverOpensNoClicksInside() {
     }
 }
 
+; 8 of 131 trips in the live log (2026-12-27/28) stopped with fish left because
+; one Sell click showed no popup: one more try, and a screen kept to see why
+Test_Sell_OneMissedPopupIsTriedAgain() {
+    t := FsMakeCfg()
+    FsScreen.Install()
+    try {
+        io := RsIO()
+        io.fisher := RsAtFisher
+        io.popupLost := 1
+        FsSellScreen(io, 1)
+        logs := []
+        st := FsCaught()
+        st.needRepath := true
+        SellTask(t.cfg, st, FsDeps(io, "", true, logs)).Run(SchedCtx())
+        AssertEq(io.Count("click@904,1080"), 2, "Sell All clicked again")
+        AssertEq(io.Count("click@1002,831"), 1, "then confirmed")
+        AssertTrue(FsHasLog(logs, "trying that fish once more"), "the miss is logged")
+        AssertTrue(!FsHasLog(logs, "sell: no Sell Confirm popup after the sell click - stopping"), "not stopped")
+    } finally {
+        FsScreen.Restore()
+        FsClean(t.dir)
+    }
+}
+
 Test_Sell_NoPopupStopsSelling() {
     t := FsMakeCfg()
     FsScreen.Install()
@@ -438,13 +465,18 @@ Test_Sell_NoPopupStopsSelling() {
         FsSellScreen(io, 3)
         logs := []
         SellTask(t.cfg, st, FsDeps(io, "", true, logs)).Run(SchedCtx())
-        AssertEq(io.Count("click@904,1080"), 1, "one Sell All click")
+        AssertEq(io.Count("click@904,1080"), 2, "Sell All tried twice, no more")
         AssertEq(io.Count("click@1002,831"), 0, "never confirms without the popup")
         AssertTrue(FsHasLog(logs, "sell: no Sell Confirm popup after the sell click - stopping"), "logged")
         AssertEq(io.Count("click@1958,361"), 1, "shop closed")
         AssertEq(st.fishLoops, 5, "keeps the catches available for a later sale")
         AssertEq(st.startSell, true, "leaves the startup sale pending")
         AssertEq(st.stats.Has("sells"), false, "no completed sale counted")
+        ; fishing goes on until the retry: it stops itself while a sale is due
+        st.fishLoops := 99
+        AssertEq(FishLogic.SellDue(st, t.cfg), false, "not due while the retry waits")
+        st.saleRetryAt := A_TickCount - 1
+        AssertEq(FishLogic.SellDue(st, t.cfg), true, "due again after the wait")
     } finally {
         FsScreen.Restore()
         FsClean(t.dir)
@@ -674,12 +706,23 @@ Test_Sell_ShopNeverOpenedIsNotASell() {
             st3.fishLoops := 15
             task := SellTask(t.cfg, st3, d)
             ctx := SchedCtx()
+            ; live 2026-12-27 10:59: three misses paused the night over a
+            ; stuck screen; a rejoin is tried first, the pause is the next step
+            UiStuck.Reset()
             Loop SellTask.MaxShopMisses
                 task.Run(ctx)
-            AssertEq(ctx.IsPaused(), true, "paused after " SellTask.MaxShopMisses " misses")
+            AssertEq(ctx.IsPaused(), false, "first " SellTask.MaxShopMisses " misses: no pause")
+            AssertEq(UiStuck.Due(), true, "a rejoin is asked for instead")
+            AssertEq(told.Length, 0, "no stuck report yet")
+            UiStuck.Reset()
+            Loop SellTask.MaxShopMisses
+                task.Run(ctx)
+            AssertEq(st3.shopRejoin, false, "after F2 a new streak rejoins first again")
+            AssertEq(ctx.IsPaused(), true, "paused after " SellTask.MaxShopMisses " more misses")
             AssertEq(told.Length, 1, "reported once")
             AssertTrue(InStr(told[1], "PAUSED") && InStr(told[1], "F2"), "says it paused and how to go on")
         } finally {
+            UiStuck.Reset()
             FsClean(t.dir)
         }
     } finally {

@@ -2537,6 +2537,21 @@ Test_Craft_DailyShopNotOpenedTriesAgainSoon() {
     AssertEq(m.t.BuyDue(), true, "tried again after 30 min")
 }
 
+; a trip cut short (F3, Roblox not in front) before anything was bought is no
+; try: it was marked as one and the buy waited 4 h (bug hunt 2026-12-29)
+Test_Craft_DailyCutShortTripStaysDue() {
+    m := CrDaily()
+    ctx := CrPreemptCtx(m.io, "down w", true)          ; F3 on the walk to the shop
+    m.t.Run(ctx)
+    AssertTrue(ctx.at > 0, "the stop came")
+    AssertEq(m.cfg.Get("Craft.dailyAt", ""), "", "nothing bought")
+    AssertTrue(m.t.BuyDue(), "still due after the stop")
+    m := CrDaily()
+    ctx := CrPreemptCtx(m.io, "down e", true)          ; F3 right after E at the Fisher
+    AssertEq(m.t.BuyHere(ctx), -1, "stopped")
+    AssertTrue(m.t.BuyDue(), "same visit as the sell: still due too")
+}
+
 ; a PC clock set back: a time in the future must not block the buy for days
 Test_Craft_DailyClockSetBack() {
     m := CrDaily()

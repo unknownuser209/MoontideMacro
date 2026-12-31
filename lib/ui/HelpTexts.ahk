@@ -25,6 +25,7 @@ class HelpTexts {
         add("Craft.timer", "On: crafts every few minutes (Every) instead of waiting for the Potion Crafted message: buys at the Fisher shop and visits Stella's cauldron, whichever is on. The first one comes one interval after Start.")
         add("General.laggyPc", "For slow or laggy PCs: the macro waits twice as long for menus, shops, respawns and rejoins before it reads the screen. Everything is a bit slower, but it gets stuck much less. Walks and fishing keep their timing.")
         add("General.keepFish", "On: the macro never sells. It keeps fishing and your fish stay in your bag. The walk to the fishing spot still passes the Fisher.")
+        add("General.rareHoldSell", "On: while a rare biome is up the macro does not stop to sell or buy at the Fisher. It keeps fishing and sells after the biome ends.")
         add("General.sellEvery", "How many catches before walking to the Fisher to sell. Lower = more trips, never a full bag.")
         add("General.vip", "Tick this if you own the VIP gamepass: the walks to the Fisher are faster and use the VIP routes.")
         add("General.fishingFailsafeSec", "If a cast takes longer than this, the macro gives up on it and casts again.")

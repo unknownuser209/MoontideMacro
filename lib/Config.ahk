@@ -189,6 +189,7 @@ class Config {
         g["sellAll"] := "1"
         g["laggyPc"] := "0"           ; 1 = laggy PC mode (lib\Lag.ahk): menu / shop / respawn waits twice as long
         g["keepFish"] := "0"          ; 1 = never sell: fish only (the trip to the spot still passes the fisher)
+        g["rareHoldSell"] := "0"      ; 1 = no sell / buy visit while a rare biome is up
         g["advancedFishing"] := "0"
         g["legacyReel"] := "0"        ; 1 = FishSol minigame logic (old reel UI)
         g["advancedThreshold"] := "20"
@@ -507,6 +508,9 @@ class Config {
         tmp := path ".tmp"
         f := FileOpen(tmp, "w", "UTF-8-RAW")
         f.Write(text)
+        ; on disk before the rename: a crash or power cut right after could
+        ; leave the renamed file empty (the dev PC blue-screened 2026-12-29)
+        try DllCall("FlushFileBuffers", "Ptr", f.Handle)
         f.Close()
         try {
             if InStr(FileExist(path), "R")

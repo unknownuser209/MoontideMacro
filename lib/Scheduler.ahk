@@ -125,6 +125,7 @@ class SchedState {
         this.needRepath := false  ; re-path due: Sell (reset + walk + return) runs before fishing
         this.repathStreak := 0    ; re-paths since the last catch (Sell pauses the macro at SellTask.MaxRepathStreak)
         this.repathRejoin := false ; Sell asked for a rejoin for a stuck streak; a catch clears it
+        this.shopRejoin := false   ; the same for a shop that never opens; an opened shop clears it
         this.startSell := false   ; App.Start: the first sell run is still to come
         this.inLimbo := false     ; LimboTask: the player is in THE LIMBO
         this.ghost := false       ; App: the last join was not the private server (RecoveryTask rejoins)

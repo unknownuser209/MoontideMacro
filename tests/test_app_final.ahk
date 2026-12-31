@@ -12,6 +12,23 @@ AppFinalCount(t, ev) {
 
 ; ---- tick guard ------------------------------------------------------------
 
+; an error in some other timer would open an AHK dialog over Roblox and the
+; macro sat paused until someone clicked it
+Test_App_UncaughtErrorIsLoggedNotShown() {
+    t := AppTestMake()
+    e := Error("boom https://discord.com/api/webhooks/123456/secretTOKEN")
+    AssertEq(t.app._Uncaught(e, "Exit"), 1, "no dialog")
+    AssertEq(t.app._Uncaught(e, "Exit"), 1, "the second time too")
+    AssertEq(AppFinalCount(t, "errors"), 1, "said once")
+    found := false
+    for l in t.ui.logs {
+        AssertTrue(!InStr(l, "secretTOKEN"), "log line scrubbed")
+        found := found || InStr(l, "Unexpected error (test_app_final.ahk:")
+    }
+    AssertTrue(found, "logged with where it was")
+    AssertTrue(!t.app.ctx.IsPaused(), "not paused")
+}
+
 Test_App_TickErrorPausesReleasesAndReports() {
     bad := AppFakeTask("quests", 5)
     bad.DefineProp("CanRun", {Call: (self, st) => AppTestThrow("boom https://discord.com/api/webhooks/123456/secretTOKEN")})

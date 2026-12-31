@@ -696,6 +696,9 @@ class ObbyTask {
             line := RegExReplace(RegExReplace(line, "(^|\s+)\S*[,\d]\S*.*$"), "(\s+\S{0,3})?\s+in(\s.*)?$")
             ; ...and with no digit or comma at all: "npoopoo" (live 2560x1440)
             line := RegExReplace(line, "i)(^|\s+)[nu1il2]{0,2}[po0][po0.]{3,}\s*$")
+            ; ...the "1 in" before it read 'I i"' / 'l in' (live 2026-12-28
+            ; and 12-31: tile 13 unread, Sailor never taken off)
+            line := RegExReplace(line, "(^|\s+)[Il|]\s+i[n`"'”’]+\s*$")
             ; ...and its "in" alone on a line of its own, the digits lost
             ; ('Sailor`nin', live 2026-11-18 11:39: the verdict went unread,
             ; Sailor: Admiral and an unread result were equipped first).

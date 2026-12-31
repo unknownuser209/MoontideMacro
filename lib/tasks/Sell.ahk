@@ -112,6 +112,9 @@ class SellTask {
             return false
         if state.needRepath
             return true
+        ; no sell or buy visit while a rare biome is up (a walk back still runs)
+        if FishLogic.RareHold(state, this.cfg)
+            return false
         return A_TickCount >= this._retrySaleAt && !FishLogic.KeepFish(this.cfg)
             && ((state.HasProp("startSell") && state.startSell) || FishLogic.SellDue(state, this.cfg))
     }
@@ -215,12 +218,13 @@ class SellTask {
         ; keep fish (General.keepFish): never sold, not even at the start
         keep := FishLogic.KeepFish(this.cfg)
         held := !keep && A_TickCount < this._retrySaleAt
+        rare := FishLogic.RareHold(this.state, this.cfg)
         sale := SellTask.NoStock
-        empty := keep || held || ((this.state.HasProp("fishLoops") ? this.state.fishLoops : 0) = 0
+        empty := keep || held || rare || ((this.state.HasProp("fishLoops") ? this.state.fishLoops : 0) = 0
             && !(this.state.HasProp("startSell") && this.state.startSell))
         if empty {
-            d.log.Call(keep ? "sell: keep fish is on - skipping the shop" : held ? "sell: returning to fishing while the sale retry waits"
-                : "sell: nothing caught since the last sell - skipping the shop")
+            d.log.Call(rare ? "sell: a rare biome is up - no selling or buying, walking back" : keep ? "sell: keep fish is on - skipping the shop"
+                : held ? "sell: returning to fishing while the sale retry waits" : "sell: nothing caught since the last sell - skipping the shop")
             ; his text first: the Leave button only shows once it is clicked
             ; through (live 10:28: three Leave clicks on the text did nothing)
             if !this._SkipText(ctx)
@@ -244,7 +248,20 @@ class SellTask {
                 if (this._LeaveDialog(ctx) < 0)
                     return this._Cleanup(ctx)
                 this._shopMisses += 1
+                if (this._shopMisses >= SellTask.MaxShopMisses
+                    && !(this.state.HasProp("shopRejoin") && this.state.shopRejoin)) {
+                    ; first time: a rejoin clears a stuck screen (live
+                    ; 2026-12-27 10:59: the camera re-aim failed, 3 misses
+                    ; paused the night). A shop that opens clears the flag,
+                    ; so only misses that go on after the rejoin pause.
+                    this.state.shopRejoin := true
+                    this._shopMisses := 0
+                    UiStuck.Fail("fishing shop", UiStuck.TripAt)
+                    d.log.Call("sell: the Fishing Shop did not open on " SellTask.MaxShopMisses " visits in a row: rejoining to clear the screen")
+                    return
+                }
                 if (this._shopMisses >= SellTask.MaxShopMisses) {
+                    this.state.shopRejoin := false
                     msg := "the Fishing Shop did not open on " this._shopMisses " visits in a row, so the macro is PAUSED."
                         . " Check Captain Flarg's dialog clicks (Setup) or close what is open, then press F2."
                     d.log.Call("sell: " msg)
@@ -258,8 +275,9 @@ class SellTask {
             }
             sale := r
             if (sale = SellTask.SaleIncomplete)
-                this._retrySaleAt := A_TickCount + SellTask.SaleRetryMs
+                this.state.saleRetryAt := this._retrySaleAt := A_TickCount + SellTask.SaleRetryMs
             this._shopMisses := 0
+            this.state.shopRejoin := false     ; the shop opens: not stuck
             ; one X click could be lost and leave the whole shop open for the
             ; walk back (2026-10-27 review): clicked until its title is gone
             c := this._CloseShop(ctx)
@@ -271,7 +289,8 @@ class SellTask {
         }
         ; still at the fisher: buy now if a buy is due (deps.afterSell, the
         ; App wires CraftTask.BuyHere) -> sell, buy, then back to fishing
-        if (d.HasOwnProp("afterSell") && IsObject(d.afterSell)) {
+        ; (asked again: a rare biome may have started while selling)
+        if (!FishLogic.RareHold(this.state, this.cfg) && d.HasOwnProp("afterSell") && IsObject(d.afterSell)) {
             r := 0
             try r := d.afterSell.Call(ctx)
             catch Any as e
@@ -303,7 +322,7 @@ class SellTask {
         d.log.Call(Format("sell: trip {:.1f} s (respawn {:.1f}, camera {:.1f}, walk {:.1f}, fisher {:.1f}, back {:.1f})"
             , (A_TickCount - tS) / 1000, (tR - tS) / 1000, (tC - tR) / 1000, (tW - tC) / 1000, (tL - tW) / 1000, (A_TickCount - tL) / 1000))
         this.state.needRepath := false
-        if (!held && sale != SellTask.SaleIncomplete) {
+        if (!held && !rare && sale != SellTask.SaleIncomplete) {
             this.state.fishLoops := 0
             if this.state.HasProp("startSell")
                 this.state.startSell := false
@@ -564,7 +583,7 @@ class SellTask {
             this._coinShot := io.Shot()
             d.log.Call("sell: the fish coin balance did not read; screen saved to " this._coinShot)
         }
-        sold := 0, incomplete := false
+        sold := 0, incomplete := false, retried := false
         ph := [0, 0, 0, 0, 0]          ; per fish type: grid, clicks, popup, close, after (ms)
         p0 := A_TickCount              ; maxRounds 0: no round, the log line below still reads it
         Loop lp["maxRounds"] {
@@ -598,6 +617,16 @@ class SellTask {
                 ; differ): one more look at 2x and at its Cancel label before
                 ; walking off with it open (2026-10-27 review)
                 if !this._PopupSecondLook() {
+                    ; 8 of 131 trips (live 2026-12-27/28) stopped here with fish
+                    ; left, no screen kept to say why: one more try per trip
+                    ; while the shop is still up, and the screen is saved
+                    if (!retried && this._ShopUp()) {
+                        retried := true
+                        shot := HasMethod(io, "Shot") ? io.Shot() : ""
+                        d.log.Call("sell: no Sell Confirm popup after the sell click - trying that fish once more"
+                            . (shot != "" ? " (screen saved to " shot ")" : ""))
+                        continue
+                    }
                     d.log.Call("sell: no Sell Confirm popup after the sell click - stopping")
                     incomplete := true
                     break

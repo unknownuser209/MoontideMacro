@@ -256,6 +256,9 @@ class PotionSafety {
         try {
             f := FileOpen(tmp, "w", "UTF-8-RAW")
             f.Write(text)
+            ; on disk before the rename: a usage file left empty by a crash
+            ; refuses all potion use until it is deleted
+            try DllCall("FlushFileBuffers", "Ptr", f.Handle)
             f.Close()
             f := ""
             ; FileMove onto an existing directory silently moves the file INTO

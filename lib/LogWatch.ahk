@@ -96,6 +96,7 @@ class LogWatch {
     Offset := -1                     ; -1 = not started on this file
     CurrentBiome := ""
     CurrentAura := ""
+    _lastTs := ""                    ; newest rich presence ts read, in any log (_Stale)
     AuraKnown := false               ; an "Equipped ..." state was read (CurrentAura "" = none, not unknown)
     CurrentJoin := ""                ; "private" | "other" | "" (no join seen in this log)
     _tele := ""                      ; the last teleport ticket {req, jt} (PRIVATE_TELEPORT)
@@ -412,6 +413,11 @@ class LogWatch {
         }
     }
 
+    ; A line older than one already read is from a session that is over (a log
+    ; read for the first time that turned up as newest): no state, no event.
+    ; A biome from it would alert and pop potions as if it were live.
+    _Stale(ts) => ts != "" && this._lastTs != "" && StrCompare(ts, this._lastTs) < 0
+
     ; Join lines in bytes [0, upTo) of f, silently, and the last aura state
     ; there (AuraKnown / CurrentAura): the log grows ~100 KB a minute, so
     ; the tail often has no "Equipped" line, and the aura was unknown until
@@ -450,7 +456,7 @@ class LogWatch {
             this.AuraKnown := true
             this.CurrentAura := aura
         }
-        if (biome != "") {
+        if (biome != "" && !this._Stale(biomeTs)) {
             this.CurrentBiome := biome
             this._backfillTs := biomeTs
         }
@@ -556,7 +562,9 @@ class LogWatch {
             }
             if InStr(line, "[BloxstrapRPC]") {
                 r := LogWatch.ParseLine(line)
-                if (r is Map) {
+                if (r is Map && !this._Stale(r["ts"])) {
+                    if (r["ts"] != "")
+                        this._lastTs := r["ts"]
                     if (r["biome"] != "" && r["biome"] !== this.CurrentBiome) {
                         this.CurrentBiome := r["biome"]
                         if backfill

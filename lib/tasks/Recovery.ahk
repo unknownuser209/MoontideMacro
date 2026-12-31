@@ -95,6 +95,11 @@ class RecoveryTask {
     static TitlePollMs := 1000
     static Launchers := ["RobloxPlayerInstaller.exe", "RobloxPlayerLauncher.exe", "Bloxstrap.exe", "Fishstrap.exe", "Voidstrap.exe"]
     static RetryMs := 60000         ; hold after a failed/refused rejoin
+    ; failed resets after one join before the client is closed and joined
+    ; again (live 2026-12-30 01:19: only the reset was retried, for ever)
+    static MaxJoinResets := 3
+    static JoinResetWhy := "the reset to spawn kept failing after the rejoin"
+    _joinResets := 0
     static OfflineRetryMs := 15000  ; no internet: look again after this
     static OfflineMaxMs := 600000   ; offline this long: try the link anyway (the check can be wrong)
     static GapMs := 120000
@@ -413,8 +418,11 @@ class RecoveryTask {
         }
         if this._unlock {
             msg := "the mouse stays locked (game windows that would not close): rejoining your private server to clear them"
-            if (this.HasOwnProp("_unlockWhy") && this._unlockWhy != "")
-                msg .= ". What failed: " this._unlockWhy
+            why := this.HasOwnProp("_unlockWhy") ? this._unlockWhy : ""
+            if (why = RecoveryTask.JoinResetWhy)
+                msg := why ": rejoining your private server again"
+            else if (why != "")
+                msg .= ". What failed: " why
             env.Log("recovery: " msg)
             env.Report("errors", "Mouse locked", msg, 0xF2A93B)
             try {
@@ -615,8 +623,24 @@ class RecoveryTask {
         return (this._activeFn)() ? true : false
     }
 
+    ; A window title whose page is on the Roblox site: one of its " - " parts
+    ; is just "Roblox" ("Sol's RNG - Roblox - Brave"), not followed by a video
+    ; or search site. A video or search that only names Roblox is the player's.
+    static _RobloxPage(title) {
+        t := RegExReplace(String(title), " and \d+ more pages?")
+        parts := StrSplit(RegExReplace(t, " [\x{2013}\x{2014}] ", " - "), [" - "])
+        for i, p in parts {
+            if (Trim(p) !== "Roblox")
+                continue
+            next := i < parts.Length ? Trim(parts[i + 1]) : ""
+            if !RegExMatch(next, "i)^(YouTube|Google Search|Search|Brave Search|Bing|Yahoo|Wikipedia)\b")
+                return true
+        }
+        return false
+    }
+
     ; Once in the game, close the browser tab the link opened (memory). Only a
-    ; front tab that names Roblox, in a window that has more Roblox tabs than
+    ; front tab of a Roblox page, in a window that has more Roblox tabs than
     ; before the link was opened (or, where tabs cannot be counted, a title
     ; that was not up then). -> true a browser was brought forward.
     _CloseJoinTab() {
@@ -625,7 +649,7 @@ class RecoveryTask {
         if !IsObject(before)
             return false
         try for t in (this._tabsFn)() {
-            if !InStr(t.title, "Roblox")
+            if !RecoveryTask._RobloxPage(t.title)
                 continue
             n := t.HasOwnProp("n") ? t.n : -1
             had := before.counts.Has(t.hwnd) ? before.counts[t.hwnd] : 0
@@ -1010,9 +1034,15 @@ class RecoveryTask {
             this._holdUntil := env.Now() + RecoveryTask.RetryMs
             if !(IsObject(ctx) && ctx.ShouldStop())
                 env.Log("recovery: reset to spawn after the rejoin failed (" Input.LastResetError ")")
+            if (!(IsObject(ctx) && ctx.ShouldStop()) && ++this._joinResets >= RecoveryTask.MaxJoinResets) {
+                this._joinResets := 0
+                this._pendingWindow := false
+                this.RequestUnlock(RecoveryTask.JoinResetWhy)
+            }
             return false
         }
         this._pendingWindow := false
+        this._joinResets := 0
         this._leftSpot := true
         if IsObject(this._state)
             this._state.progressAt := env.Now()

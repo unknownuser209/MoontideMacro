@@ -5,6 +5,7 @@
 #Include %A_LineFile%\..\Search.ahk
 #Include %A_LineFile%\..\HelpTexts.ahk
 #Include %A_LineFile%\..\..\Credits.ahk
+#Include %A_LineFile%\..\..\History.ahk
 #Include %A_LineFile%\..\UiLogic.ahk
 #Include %A_LineFile%\..\..\Config.ahk
 #Include %A_LineFile%\..\..\GameLists.ahk
@@ -201,7 +202,7 @@ class Dashboard {
         , "_PageStats", "_PageSummary", "_PageCheck", "_PageSchedule", "_PageCredits", "_PageLog", "_PageProfiles", "_PagePotions", "_PageLook"
         , "_PagePlugins", "_PagePluginSettings", "_PagePluginPage"]
     static Subtitles := [
-        "Status at a glance. F1 start  " Chr(0xB7) "  F2 pause / resume  " Chr(0xB7) "  F3 stop",
+        "F1 start  " Chr(0xB7) "  F2 pause / resume  " Chr(0xB7) "  F3 stop",
         "Selling rhythm, minigame mode and failsafes.",
         "Potions bought at the Fisher, and the optional Stella cauldron step.",
         "Which quests the board may accept.",
@@ -1123,10 +1124,11 @@ class Dashboard {
         ; colour (HBITMAPs owned by the Dashboard, freed in Destroy())
         this._moonFrames := []
         Loop Dashboard.MoonMax {
-            f := Theme.AssetPath("ui\moon_" (A_Index - 1) ".png")
+            f := Theme.AssetPath((Theme.Current = "New Year" ? "ui\newyear_" : "ui\moon_") (A_Index - 1) ".png")
             h := 0
             if FileExist(f) {
-                try h := Theme.MoonBitmap(f, Theme.Accent, Theme.Bg)
+                if (Theme.Current != "New Year")      ; the firework keeps its own colours
+                    try h := Theme.MoonBitmap(f, Theme.Accent, Theme.Bg)
                 if !h
                     try h := LoadPicture(f)
             }
@@ -1372,17 +1374,6 @@ class Dashboard {
         }
         if (help != "")
             Theme.Help(this._gui, x + w - 28, y + 8, help)
-        return parts
-    }
-
-    ; An untitled card with no frame or fill to see (both stay hidden): a
-    ; row of buttons outside the other cards (Home's Start / Pause / Stop)
-    ; becomes a card of its own and moves as one. Like every card it lies
-    ; inside the page area (x 204..1012, y 152..620).
-    _BarCard(x, y, w, h) {
-        parts := this._Panel(x, y, w, h)
-        this._SetHidden(parts[1], true)
-        this._SetHidden(parts[2], true)
         return parts
     }
 
@@ -2378,17 +2369,12 @@ class Dashboard {
         this._stNext := Theme.Label(g, "x404 y316 w180 h24", "", "value", Theme.CardBg)
         this._ids["stNext"] := this._stNext
 
-        this._BarCard(204, 360, 396, 52)
-        Theme.Button(g, "x204 y368 w124 h36", "Start", (*) => this._Fire("start"), "primary")
-        this._PauseBtn(Theme.Button(g, "x340 y368 w124 h36", "Pause", (*) => this._Fire("pause")))
-        Theme.Button(g, "x476 y368 w124 h36", "Stop", (*) => this._Fire("stop"))
-
-        this._Panel(204, 420, 396, 196, "Potion safety")
-        this._DryCheck(220, 452)
-        this._dryOn.Push(Theme.Label(g, "x220 y484 w364 h40", "On: every potion check runs and is logged, nothing is clicked.", "muted"))
-        this._dryOff.Push(Theme.Label(g, "x220 y484 w364 h40", "Dry run is OFF: unlocked potions will really be used in rare biomes.", "body", "", Theme.Accent))
-        this._IdleSwitch(220, 538)
-        Theme.Label(g, "x220 y576 w364 h20", "F3 stops everything, including potion use, at once.", "muted")
+        this._Panel(204, 360, 396, 196, "Potion safety")
+        this._DryCheck(220, 392)
+        this._dryOn.Push(Theme.Label(g, "x220 y424 w364 h40", "On: every potion check runs and is logged, nothing is clicked.", "muted"))
+        this._dryOff.Push(Theme.Label(g, "x220 y424 w364 h40", "Dry run is OFF: unlocked potions will really be used in rare biomes.", "body", "", Theme.Accent))
+        this._IdleSwitch(220, 478)
+        Theme.Label(g, "x220 y516 w364 h20", "F3 stops everything, including potion use, at once.", "muted")
 
         ; this session's counters (SetStats); they count up when Home opens
         this._Panel(616, 152, 396, 108, "Stats")
@@ -2455,14 +2441,15 @@ class Dashboard {
 
     _PageFishing(p) {
         g := this._gui
-        this._Panel(204, 152, 396, 146, "Selling")
+        this._Panel(204, 152, 396, 178, "Selling")
         this._IntField(220, 186, "Sell every", "General.sellEvery", 15, "loops", 170, 1)
         this._BoolField(220, 226, "Sell all fish (otherwise selected only)", "General.sellAll", 1)
         this._BoolField(220, 258, "Keep the fish (never sell)", "General.keepFish", 0)
-        this._Panel(204, 314, 396, 120, "Failsafes")
+        this._BoolField(220, 290, "No selling in rare biomes", "General.rareHoldSell", 0)
+        this._Panel(204, 346, 396, 120, "Failsafes")
         ; 0 made every cast give up at once and walk to the shop (review)
-        this._IntField(220, 348, "Fishing failsafe", "General.fishingFailsafeSec", 31, "seconds", , 5)
-        this._IntField(220, 386, "Pathing failsafe", "General.pathingFailsafeSec", 61, "seconds", , 10)
+        this._IntField(220, 380, "Fishing failsafe", "General.fishingFailsafeSec", 31, "seconds", , 5)
+        this._IntField(220, 418, "Pathing failsafe", "General.pathingFailsafeSec", 61, "seconds", , 10)
         ; Advanced mode / threshold left the page (2026-11-26): they only feed the
         ; legacy FishSol reel (General.legacyReel, no switch), so they did nothing.
         this._Panel(616, 152, 396, 120, "Fishing", "Click spots, colours and timings come from data\coords.json (2560x1440). "
@@ -3874,7 +3861,8 @@ class Dashboard {
         ; Theme: the list and its buttons
         this._Panel(204, 152, 396, 144, "Theme", "Built-in themes cannot be changed: press Duplicate (or just change something) to make your own copy. "
             . "Save keeps your changes. Apply makes the picked theme the one in use and restarts the window.`n`n"
-            . "Export writes one .moontheme file (picture included) to send to a friend. Import, or dropping that file on this window, adds it.")
+            . "Export writes one .moontheme file (picture included) to send to a friend. Import, or dropping that file on this window, adds it. "
+            . "A .css file of colors imports too: copy assets\sample_theme.css and change it.")
         lv := Theme.ListView(g, 220, 184, 168, 106, ["Theme"], [168], "", (r) => this._LookRowColor(r))
         lv.OnEvent("ItemSelect", ObjBindMethod(this, "_LookListPick"))
         this._ids["look:list"] := lv
@@ -4853,9 +4841,9 @@ class Dashboard {
         i := Dashboard.PageIndex("Look")
         if (this.PageShown("Look") && this._active != i)
             this.SelectPage(i)
-        if (paths.Length = 1 && RegExMatch(String(paths[1]), "i)\.moontheme$"))
+        if (paths.Length = 1 && RegExMatch(String(paths[1]), "i)\.(moontheme|css)$"))
             return this.LookImport(paths[1])
-        why := I18n.T("Drop one .moontheme file on this window to add a theme.")
+        why := I18n.T("Drop one .moontheme or .css file on this window to add a theme.")
         this._LookNote(why, true)
         return {error: why}
     }
@@ -5586,7 +5574,7 @@ class Dashboard {
         ex := ThemeStore.ExportDir(this.cfg)
         this._gui.Opt("+OwnDialogs")
         f := ""
-        try f := FileSelect(3, DirExist(ex) ? ex : this.cfg.dir, I18n.T("Import a theme"), I18n.T("Moontide themes") " (*.moontheme)")
+        try f := FileSelect(3, DirExist(ex) ? ex : this.cfg.dir, I18n.T("Import a theme"), I18n.T("Moontide themes") " (*.moontheme; *.css)")
         return f
     }
 
@@ -6080,12 +6068,86 @@ class Dashboard {
                 this._ids["stats:" col[1] ":" r[1]] := Theme.Label(g, "x" col[2] + 216 " y" y " w164 h20 Right", "0", "value", Theme.CardBg)
             }
         }
-        ; the 7-day list ends at y 620 (the page area's bottom)
-        this._Panel(204, 482, 808, 138, "Last 7 days")
-        hw := [120, 90, 90, 80, 90, 80, 90, 110]
-        Theme.ListHeader(g, 220, 510, hw, ["Day", "Fish", "Missed", "Reel", "Biomes", "Rare", "Rejoins", "Uptime"])
+        ; the 7-day list ends at y 620 (the page area's bottom). The same card
+        ; shows the rare biomes seen and the merchant buys (lib\History.ahk).
+        parts := this._Panel(204, 482, 808, 138, "Last 7 days")
+        Theme.MoveTo(parts[3], , , 500)      ; room for what was spent
+        this._statsLogMode := "Days", this._statsDays := [], this._statsRare := [], this._statsBuys := []
+        this._ids["statsLog"] := Theme.Segmented(g, 724, 488, ["Days", "Rare biomes", "Purchases"], 1, (lb) => this._StatsLogView(lb), 92, 22)
+        hw := Dashboard.DayCols
+        this._statsDayHeads := Theme.ListHeader(g, 220, 510, hw, ["Day", "Fish", "Missed", "Reel", "Biomes", "Rare", "Rejoins", "Uptime"])
+        this._statsLogHeads := Theme.ListHeader(g, 220, 510, Dashboard.LogCols, ["When", "Item", "Merchant", "Price"])
+        for c in this._statsLogHeads
+            this._SetHidden(c, true)
         this._statsHist := Theme.ListView(g, 220, 534, 776, 74, ["Day", "Fish", "Missed", "Reel", "Biomes", "Rare", "Rejoins", "Uptime"], hw)
         this._ids["stats:history"] := this._statsHist
+    }
+
+    static DayCols := [120, 90, 90, 80, 90, 80, 90, 110]
+    static LogCols := [150, 330, 120, 150]
+
+    ; Stats page, rare biomes and merchant buys (History lists, newest first)
+    SetStatsLogs(rare, buys) {
+        this._statsRare := (rare is Array) ? rare : [], this._statsBuys := (buys is Array) ? buys : []
+        if (this._statsLogMode != "Days") {
+            this._StatsLogTitle()
+            this._StatsList()
+        }
+    }
+
+    _StatsLogView(label) {
+        this._statsLogMode := label
+        days := (label = "Days")
+        for c in this._statsDayHeads
+            this._SetHidden(c, !days)
+        for c in this._statsLogHeads
+            this._SetHidden(c, days)
+        if !days
+            for i, n in (label = "Rare biomes" ? ["When", "Biome", "", ""] : ["When", "Item", "Merchant", "Price"])
+                Theme.SetText(this._statsLogHeads[i], n = "" ? "" : I18n.T(StrUpper(n)))
+        lv := this._statsHist
+        widths := days ? Dashboard.DayCols : Dashboard.LogCols
+        Loop Dashboard.DayCols.Length
+            lv.ModifyCol(A_Index, Theme._ColOpt(this._gui, A_Index <= widths.Length ? widths[A_Index] : 0))
+        if days
+            Theme.FitLastCol(lv)
+        this._StatsLogTitle()
+        this._StatsList()
+    }
+
+    _StatsLogTitle() {
+        t := I18n.T("Last 7 days")
+        if (this._statsLogMode = "Rare biomes")
+            t := I18n.T("Rare biomes")
+        else if (this._statsLogMode = "Purchases") {
+            spent := History.Spent(this._statsBuys)
+            t := (spent = "") ? I18n.T("Merchant purchases") : I18n.F("Merchant purchases: {1} spent", spent)
+        }
+        Theme.SetText(this._ids["panelTitle:Stats:Last 7 days"], StrUpper(t))
+    }
+
+    _StatsList() {
+        lv := this._statsHist
+        lv.Opt("-Redraw")
+        lv.Delete()
+        if (this._statsLogMode = "Days") {
+            for h in this._statsDays
+                lv.Add(, h.label, Dashboard.StatText(h.m, "fishCaught"), Dashboard.StatText(h.m, "fishFailed"), Dashboard.StatText(h.m, "reelRate")
+                    , Dashboard.StatText(h.m, "biomes"), Dashboard.StatText(h.m, "rareBiomes"), Dashboard.StatText(h.m, "rejoins"), Dashboard.StatText(h.m, "uptimeText"))
+        } else {
+            rare := (this._statsLogMode = "Rare biomes")
+            for e in (rare ? this._statsRare : this._statsBuys) {
+                if !(e is Map)
+                    continue
+                at := String(e.Get("at", ""))
+                when := RegExMatch(at, "^\d{14}$") ? FormatTime(at, "d MMM HH:mm") : ""
+                if rare
+                    lv.Add(, when, e.Get("biome", ""))
+                else
+                    lv.Add(, when, e.Get("qty", "") " x " e.Get("item", ""), e.Get("merchant", ""), e.Get("price", ""))
+            }
+        }
+        lv.Opt("+Redraw")
     }
 
     ; Stats page. day / run / all: Maps of counters plus DailyStats.Derived
@@ -6109,13 +6171,9 @@ class Dashboard {
         }
         if !IsObject(history)
             return
-        lv := this._statsHist
-        lv.Opt("-Redraw")
-        lv.Delete()
-        for h in history
-            lv.Add(, h.label, Dashboard.StatText(h.m, "fishCaught"), Dashboard.StatText(h.m, "fishFailed"), Dashboard.StatText(h.m, "reelRate")
-                , Dashboard.StatText(h.m, "biomes"), Dashboard.StatText(h.m, "rareBiomes"), Dashboard.StatText(h.m, "rejoins"), Dashboard.StatText(h.m, "uptimeText"))
-        lv.Opt("+Redraw")
+        this._statsDays := history
+        if (this._statsLogMode = "Days")
+            this._StatsList()
     }
 
     ; Stats > "This run" / "All time" picked: the second panel redrawn from
@@ -6949,11 +7007,11 @@ class Dashboard {
         this._Panel(204, 152, 396, 464, "One-click profiles", "Each button turns a few switches on or off and saves at once. "
             . "Potion dry run, webhooks, the server link and the Discord bot are never changed. Unsaved edits on other tabs are dropped.")
         for i, name in Profiles.Names {
-            y := 186 + (i - 1) * 88
-            this._ids["profile:" name] := Theme.Button(g, "x220 y" y " w180 h30", name, ObjBindMethod(this, "_ProfileBtn", name))
-            Theme.Label(g, "x220 y" y + 36 " w364 h36", Profiles.Description(name), "muted")
+            y := 184 + (i - 1) * 74
+            this._ids["profile:" name] := Theme.Button(g, "x220 y" y " w180 h28", name, ObjBindMethod(this, "_ProfileBtn", name))
+            Theme.Label(g, "x220 y" y + 32 " w364 h36", Profiles.Description(name), "muted")
         }
-        this._ids["profileStatus"] := Theme.Label(g, "x220 y546 w364 h56", "", "muted")
+        this._ids["profileStatus"] := Theme.Label(g, "x220 y556 w364 h52", "", "muted")
         this._Panel(616, 152, 396, 272, "Share settings")
         Theme.Label(g, "x632 y184 w364 h100", "Export saves your settings in a file you can send to a friend. Webhooks, server links, "
             . "the bot token and Discord ids are left out.`n`nImport takes the settings from such a file. Your own webhooks, links and token stay.", "body", Theme.CardBg)

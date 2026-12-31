@@ -56,7 +56,8 @@ ScProbes(over := "") {
         "ocr", () => {tag: "en-US", english: true},
         "root", () => "C:\Games\MoontideMacro",
         "temp", () => "C:\Users\Player\AppData\Local\Temp",
-        "writable", (dir) => true)
+        "writable", (dir) => true,
+        "lid", () => {has: false, ac: ""})
     if IsObject(over)
         for k, v in over
             p[k] := v
@@ -91,6 +92,25 @@ Test_SetupCheck_HealthyPc() {
         AssertTrue(r.name != "" && r.detail != "", "plain text on " r.id)
         AssertTrue(HasProp(r, "fix"), "fix field on " r.id)
     }
+}
+
+; a laptop left running with the lid shut stops the macro (a user 2026-12-26
+; asked about "Do nothing"): said only for a PC that has a lid
+Test_SetupCheck_LaptopLid() {
+    AssertTrue(!IsObject(ScFind(SetupCheck.Run(ScGoodCfg(), ScProbes()), "lid")), "a desktop: no row")
+    r := ScFind(SetupCheck.Run(ScGoodCfg(), ScProbes(Map("lid", () => {has: true, ac: 1}))), "lid")
+    AssertEq(r.level, "warn", "sleeps when shut")
+    AssertTrue(InStr(r.fix, "Do nothing"), "says what to set")
+    r := ScFind(SetupCheck.Run(ScGoodCfg(), ScProbes(Map("lid", () => {has: true, ac: 0}))), "lid")
+    AssertEq(r.level, "ok", "set to Do nothing")
+    r := ScFind(SetupCheck.Run(ScGoodCfg(), ScProbes(Map("lid", () => {has: true, ac: ""}))), "lid")
+    AssertEq(r.level, "info", "setting unreadable: no false warning")
+    AssertEq(SetupCheck.LidWarning({has: true, ac: 2}) != "", true, "hibernate warns too")
+    AssertEq(SetupCheck.LidWarning({has: true, ac: 0}), "", "Do nothing: quiet")
+    AssertEq(SetupCheck.LidWarning({has: false, ac: 1}), "", "no lid: quiet")
+    real := SetupCheck.Lid()                  ; this PC's own answer has the shape the row reads
+    AssertTrue(real.has = 0 || real.has = 1, "has")
+    AssertTrue(real.ac = "" || (IsInteger(real.ac) && real.ac >= 0 && real.ac <= 3), "ac")
 }
 
 Test_SetupCheck_RobloxClosed() {

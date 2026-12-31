@@ -2,6 +2,8 @@ settings.ini
 data/potion_usage.json
 data/last_biome.txt
 data/auras_had.txt
+data/rare_history.json
+data/merchant_log.json
 data/memory_match_state.json
 data/biome_items_state.json
 *.log
